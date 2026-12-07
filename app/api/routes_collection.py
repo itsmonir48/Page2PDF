@@ -10,7 +10,7 @@ import asyncio
 from datetime import datetime
 from typing import Dict, List, Optional
 from pathlib import Path
-import fitz
+import pymupdf
 from fastapi import APIRouter, HTTPException, BackgroundTasks, UploadFile, File, Form, Depends, Request
 from fastapi.responses import FileResponse
 
@@ -24,7 +24,8 @@ from app.models.schemas import (
 from app.services.security import validate_url_security
 from app.services.fetcher import fetch_webpage
 from app.services.extractor import extract_content
-from app.services.pdf_generator import generate_pdf
+from app.services.pdf_generator import generate_pdf, convert_page_sync
+from app.services import render_pool
 from app.services.pdf_merger import merge_pdfs, create_contents_pdf
 from app.utils.url_utils import normalize_url, is_valid_url_format, sanitize_filename
 from app.utils.file_utils import get_output_dir, generate_job_id, file_exists
@@ -75,6 +76,7 @@ def live_collection_files() -> set:
 MAX_URLS_PER_COLLECTION = int(os.getenv("MAX_URLS_PER_COLLECTION", "20"))
 SUPPORTED_UPLOAD_EXTENSIONS = {".pdf", ".png", ".jpg", ".jpeg", ".webp"}
 MAX_UPLOAD_SIZE_MB = float(os.getenv("MAX_UPLOAD_SIZE_MB", "50"))
+MAX_CONCURRENT_SOURCES = max(1, int(os.getenv("MAX_CONCURRENT_SOURCES", "3")))
 MIN_THUMBNAIL_ZOOM = 0.1
 MAX_THUMBNAIL_ZOOM = 3.0
 
@@ -236,7 +238,7 @@ async def upload_file_to_collection(
             source_path.unlink(missing_ok=True)
         else:
             try:
-                with fitz.open(source_path) as probe:
+                with pymupdf.open(source_path) as probe:
                     needs_password = probe.needs_pass
             except Exception:
                 source_path.unlink(missing_ok=True)
@@ -311,50 +313,36 @@ async def _process_collection_item(item: CollectionItem, request: CollectionGene
             return
 
         item.status = JobStatus.EXTRACTING
-        item.progress = 35
-        item.message = "Extracting content..."
-        
-        content = await extract_content(html, url)
-        if not content.html_content or content.quality_score < 10:
+        item.progress = 40
+        item.message = "Extracting & rendering…"
+
+        # Extraction + rendering run in a worker process so several sources convert in parallel.
+        result = await render_pool.run(
+            convert_page_sync,
+            html,
+            url,
+            item.title if item.title_locked else None,
+            item.title,
+            {
+                "page_size": request.page_size.value,
+                "font_size": request.font_size.value,
+                "include_images": request.include_images,
+                "include_links": request.include_links,
+                "include_toc": request.include_toc,
+                "include_code": request.include_code,
+                "font_family": request.font_family.value,
+                "theme": request.theme.value,
+                "line_spacing": request.line_spacing.value,
+            },
+        )
+        if result.get("error"):
             item.status = JobStatus.FAILED
-            item.error = "No meaningful article content was found on this page."
+            item.error = result["error"]
             return
 
         if not item.title_locked:
-            item.title = content.title or item.title
-
-        item.status = JobStatus.CLEANING
-        item.progress = 50
-        item.message = "Cleaning document..."
-        await asyncio.sleep(0.1)
-
-        item.status = JobStatus.FORMATTING
-        item.progress = 65
-        item.message = "Formatting document..."
-        await asyncio.sleep(0.1)
-
-        item.status = JobStatus.GENERATING_PDF
-        item.progress = 80
-        item.message = "Generating PDF..."
-
-        filename = await generate_pdf(
-            content=content,
-            title=item.title,
-            page_size=request.page_size.value,
-            font_size=request.font_size.value,
-            include_images=request.include_images,
-            include_links=request.include_links,
-            include_toc=request.include_toc,
-            include_code=request.include_code,
-            font_family=request.font_family.value,
-            theme=request.theme.value,
-            line_spacing=request.line_spacing.value,
-        )
-
-        if not filename:
-            item.status = JobStatus.FAILED
-            item.error = "PDF generation failed."
-            return
+            item.title = result.get("title") or item.title
+        filename = result["filename"]
 
         item.status = JobStatus.COMPLETED
         item.progress = 100
@@ -375,11 +363,16 @@ async def _generate_collection_pdfs(col_id: str, request: CollectionGenerateRequ
         
     col.status = JobStatus.GENERATING_PDF
     
-    # Process each item
-    # We could do this concurrently, but for stability we do it sequentially
-    for item in col.items:
-        if item.status in [JobStatus.QUEUED, JobStatus.FAILED]:
+    # Process several sources at once: fetching and extraction overlap, while the
+    # PDF renderer itself serialises renders (see pdf_generator._RENDER_LOCK).
+    todo = [item for item in col.items if item.status in [JobStatus.QUEUED, JobStatus.FAILED]]
+    slots = asyncio.Semaphore(MAX_CONCURRENT_SOURCES)
+
+    async def run(item: CollectionItem):
+        async with slots:
             await _process_collection_item(item, request)
+
+    await asyncio.gather(*(run(item) for item in todo))
             
     # Check if overall generation is complete
     any_failed = any(item.status == JobStatus.FAILED for item in col.items)
@@ -477,7 +470,8 @@ async def merge_collection(collection_id: str, request: CollectionMergeRequest):
          title=title,
          add_cover_page=request.add_cover_page,
          add_source_separator=request.add_source_separator,
-         generate_toc=request.generate_toc
+         generate_toc=request.generate_toc,
+         theme=request.theme.value,
     )
     
     if not filename:
@@ -485,7 +479,7 @@ async def merge_collection(collection_id: str, request: CollectionMergeRequest):
          
     if request.author and request.author.strip():
         try:
-            with fitz.open(get_output_dir() / filename) as merged:
+            with pymupdf.open(get_output_dir() / filename) as merged:
                 metadata = dict(merged.metadata or {})
                 metadata["author"] = request.author.strip()
                 merged.set_metadata(metadata)
@@ -494,6 +488,7 @@ async def merge_collection(collection_id: str, request: CollectionMergeRequest):
             logger.warning(f"Could not set author metadata: {e}")
 
     col.title = title
+    col.theme = request.theme.value
     col.final_pdf_filename = filename
     col.final_pdf_size_mb = size_mb
     col.total_pages = total_pages
@@ -551,7 +546,7 @@ async def apply_index_edits(collection_id: str, request: EditIndexRequest):
         return CollectionResponse(success=False, error="The active PDF file is no longer available.")
 
     try:
-        document = fitz.open(input_path)
+        document = pymupdf.open(input_path)
         has_contents_page = len(document) > 0 and document[0].get_text().lstrip().startswith("Contents")
         if not request.enabled:
             entries = []
@@ -577,7 +572,7 @@ async def apply_index_edits(collection_id: str, request: EditIndexRequest):
             target_offset = 0 if has_contents_page else 1
             if has_contents_page:
                 document.delete_page(0)
-            contents_doc = create_contents_pdf(valid_entries, target_offset)
+            contents_doc = create_contents_pdf(valid_entries, target_offset, theme=col.theme)
             document.insert_pdf(contents_doc, start_at=0)
             contents_doc.close()
             for contents_page_index, chunk_start in enumerate(range(0, len(valid_entries), 28)):
@@ -586,8 +581,8 @@ async def apply_index_edits(collection_id: str, request: EditIndexRequest):
                 for level, _title, target_page in valid_entries[chunk_start:chunk_start + 28]:
                     indent = min(max(level - 1, 0), 2) * 18
                     page.insert_link({
-                        "kind": fitz.LINK_GOTO,
-                        "from": fitz.Rect(48 + indent, y - 15, 535, y + 7),
+                        "kind": pymupdf.LINK_GOTO,
+                        "from": pymupdf.Rect(48 + indent, y - 15, 535, y + 7),
                         "page": target_page - 1 + target_offset,
                     })
                     y += 24 if level == 1 else 20

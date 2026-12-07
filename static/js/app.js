@@ -984,6 +984,7 @@
                 json: {
                     title: documentTitle(),
                     author: settings.author.value.trim() || null,
+                    theme: readingTheme(),
                     add_cover_page: settings.cover.checked,
                     add_source_separator: settings.separator.checked,
                     generate_toc: settings.toc.checked,

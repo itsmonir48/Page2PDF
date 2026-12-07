@@ -4,7 +4,9 @@ Generates professionally formatted PDFs using WeasyPrint.
 """
 
 import os
+import asyncio
 import logging
+import threading
 from datetime import datetime
 from typing import Optional, List, Dict
 from pathlib import Path
@@ -29,6 +31,17 @@ PAGE_SIZES = {
     "A4": {"width": "210mm", "height": "297mm"},
     "Letter": {"width": "8.5in", "height": "11in"},
 }
+
+
+# WeasyPrint is not guaranteed to be thread-safe and rendering is memory-hungry,
+# so renders run one at a time in a worker thread (fetching/extraction still overlap).
+_RENDER_LOCK = threading.Lock()
+
+
+def _render_pdf_bytes(html: str) -> bytes:
+    from weasyprint import HTML
+    with _RENDER_LOCK:
+        return HTML(string=html).write_pdf(presentational_hints=True)
 
 
 LINE_HEIGHTS = {"compact": 1.5, "normal": 1.8, "relaxed": 2.05}
@@ -261,7 +274,8 @@ async def generate_pdf(
 
         # Build the full HTML document
         logger.info("Building PDF HTML...")
-        html = _build_pdf_html(
+        html = await asyncio.to_thread(
+            _build_pdf_html,
             content=content,
             title=title,
             author=author,
@@ -282,20 +296,13 @@ async def generate_pdf(
 
         # Generate PDF with WeasyPrint
         logger.info(f"Generating PDF: {filename}")
-        from weasyprint import HTML
-
-        doc_title = title or content.title or "Page2PDF Document"
-
-        html_doc = HTML(string=html)
-        pdf = html_doc.write_pdf(
-            presentational_hints=True,
-        )
+        pdf = await asyncio.to_thread(_render_pdf_bytes, html)
 
         # Write to file
         output_path.write_bytes(pdf)
 
         if include_toc and content.headings:
-            _add_pdf_heading_bookmarks(output_path, content.headings)
+            await asyncio.to_thread(_add_pdf_heading_bookmarks, output_path, content.headings)
 
         file_size_mb = len(pdf) / (1024 * 1024)
         logger.info(f"PDF generated: {filename} ({file_size_mb:.2f} MB)")
@@ -307,11 +314,29 @@ async def generate_pdf(
         return None
 
 
+def convert_page_sync(html: str, url: str, title: Optional[str], fallback_title: Optional[str], options: dict) -> dict:
+    """
+    Whole conversion of one fetched page, for running in a worker process:
+    extract the article, embed its images and render the PDF.
+    Returns {"filename", "title"} or {"error"}.
+    """
+    from app.services.extractor import extract_content_sync
+
+    content = extract_content_sync(html, url)
+    if not content.html_content or content.quality_score < 10:
+        return {"error": "No meaningful article content was found on this page."}
+    pdf_title = title or content.title or fallback_title
+    filename = asyncio.run(generate_pdf(content=content, title=pdf_title, **options))
+    if not filename:
+        return {"error": "PDF generation failed."}
+    return {"filename": filename, "title": content.title}
+
+
 def _add_pdf_heading_bookmarks(pdf_path: Path, headings: List[Dict]) -> None:
     """Map extracted HTML headings to their rendered PDF pages."""
-    import fitz
+    import pymupdf
 
-    document = fitz.open(pdf_path)
+    document = pymupdf.open(pdf_path)
     bookmarks = []
     last_page = -1
     for heading in headings:
@@ -349,14 +374,14 @@ def _add_pdf_heading_bookmarks(pdf_path: Path, headings: List[Dict]) -> None:
         document.set_toc([])
         document.save(reset_path, garbage=3, deflate=True)
         document.close()
-        reset_document = fitz.open(reset_path)
+        reset_document = pymupdf.open(reset_path)
         reset_document.set_toc(bookmarks)
         indexed_path = pdf_path.with_suffix(".indexed.pdf")
         reset_document.save(indexed_path, garbage=3, deflate=True)
         reset_document.close()
         reset_path.replace(pdf_path)
         indexed_path.replace(pdf_path)
-        final_document = fitz.open(pdf_path)
+        final_document = pymupdf.open(pdf_path)
         unique_toc = []
         for entry in final_document.get_toc():
             if entry not in unique_toc:

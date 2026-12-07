@@ -25,6 +25,7 @@ from app.api.routes_collection import (
 )
 from app.api.routes_pdf import prune_old_jobs
 from app.utils.file_utils import get_output_dir, cleanup_old_files
+from app.services import render_pool
 
 # Configure logging
 logging.basicConfig(
@@ -72,6 +73,7 @@ async def lifespan(app: FastAPI):
     yield
     # Shutdown
     cleanup_task.cancel()
+    render_pool.shutdown()
     logger.info("Page2PDF shutting down...")
 
 

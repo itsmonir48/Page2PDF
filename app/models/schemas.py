@@ -175,6 +175,7 @@ class Collection(BaseModel):
     export_pdf_filename: Optional[str] = None
     export_size_mb: Optional[float] = None
     export_protected: bool = False
+    theme: str = "light"  # reading theme used for the pages Page2PDF draws (cover, contents…)
 
     error: Optional[str] = None
 
@@ -230,6 +231,7 @@ class CollectionGenerateRequest(BaseModel):
 class CollectionMergeRequest(BaseModel):
     title: Optional[str] = None
     author: Optional[str] = Field(None, max_length=200)
+    theme: ReadingTheme = Field(ReadingTheme.LIGHT)
     add_cover_page: bool = Field(False)
     add_source_separator: bool = Field(False)
     generate_toc: bool = Field(True)

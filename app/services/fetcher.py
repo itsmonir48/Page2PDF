@@ -4,6 +4,7 @@ Fetches webpage content via HTTP or headless browser.
 """
 
 import os
+import asyncio
 import logging
 import httpx
 from typing import Optional, Tuple
@@ -96,6 +97,18 @@ async def fetch_with_http(url: str) -> Tuple[Optional[str], Optional[str]]:
         return None, "An unexpected error occurred while fetching the webpage."
 
 
+_browser_slots = {}
+
+
+def _browser_slot() -> asyncio.Semaphore:
+    """One headless browser at a time per event loop: each Chromium needs a lot of memory."""
+    loop = asyncio.get_running_loop()
+    if loop not in _browser_slots:
+        _browser_slots.clear()
+        _browser_slots[loop] = asyncio.Semaphore(int(os.getenv("MAX_BROWSERS", "1")))
+    return _browser_slots[loop]
+
+
 async def fetch_with_playwright(url: str) -> Tuple[Optional[str], Optional[str]]:
     """
     Fetch webpage content using Playwright (headless browser).
@@ -113,7 +126,7 @@ async def fetch_with_playwright(url: str) -> Tuple[Optional[str], Optional[str]]
         return None, "JavaScript rendering is not available."
 
     try:
-        async with async_playwright() as p:
+        async with _browser_slot(), async_playwright() as p:
             browser = await p.chromium.launch(
                 headless=True,
                 args=[

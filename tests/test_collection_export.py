@@ -4,7 +4,7 @@ Covers page edits with duplicates/rotation, the finalize (export) step and uploa
 """
 import io
 
-import fitz
+import pymupdf
 import pytest
 from fastapi.testclient import TestClient
 
@@ -15,7 +15,7 @@ client = TestClient(app)
 
 
 def _pdf_bytes(pages: int, label: str = "Page") -> bytes:
-    doc = fitz.open()
+    doc = pymupdf.open()
     for i in range(pages):
         doc.new_page().insert_text((72, 100), f"{label} {i + 1}", fontsize=20)
     data = doc.tobytes()
@@ -39,10 +39,10 @@ def merged_collection():
     return merged["collection"]
 
 
-def _download(col_id: str, **params) -> fitz.Document:
+def _download(col_id: str, **params) -> pymupdf.Document:
     res = client.get(f"/api/collections/{col_id}/download", params=params)
     assert res.status_code == 200
-    return fitz.open("pdf", res.content)
+    return pymupdf.open("pdf", res.content)
 
 
 def test_merge_sets_author(merged_collection):
@@ -120,7 +120,7 @@ def test_inline_download_disposition(merged_collection):
 def test_thumbnail_zoom_is_clamped(merged_collection):
     res = client.get(f"/api/collections/{merged_collection['id']}/thumbnails/0", params={"zoom": 500})
     assert res.status_code == 200
-    img = fitz.Pixmap(res.content)
+    img = pymupdf.Pixmap(res.content)
     assert img.width <= 595 * 3 + 2
 
 
@@ -155,13 +155,13 @@ def test_edit_pages_keeps_bookmarks():
     from app.services.pdf_merger import edit_pdf_pages
     from app.utils.file_utils import get_output_dir
 
-    doc = fitz.open("pdf", _pdf_bytes(4))
+    doc = pymupdf.open("pdf", _pdf_bytes(4))
     doc.set_toc([[1, "Intro", 1], [2, "Detail", 2], [1, "Second", 3], [1, "Last", 4]])
     doc.save(get_output_dir() / "toc_source.pdf")
 
     # Drop the first page (Intro) and reverse the rest
     filename, pages, _ = edit_pdf_pages("toc_source.pdf", [3, 2, 1])
-    toc = fitz.open(get_output_dir() / filename).get_toc()
+    toc = pymupdf.open(get_output_dir() / filename).get_toc()
     titles = {title: page for _, title, page in toc}
     assert pages == 3
     assert "Intro" not in titles

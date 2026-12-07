@@ -157,3 +157,56 @@ class TestCleanup:
         deleted = file_utils.cleanup_old_files(1, keep={"live.pdf"})
         assert deleted == 1
         assert old_live.exists() and not old_dead.exists()
+
+
+class TestConcurrentBuild:
+    def test_sources_are_processed_in_parallel_with_a_limit(self, monkeypatch):
+        import asyncio
+        from app.models.schemas import JobStatus
+
+        running = {"now": 0, "max": 0}
+
+        async def fake_process(item, request):
+            running["now"] += 1
+            running["max"] = max(running["max"], running["now"])
+            await asyncio.sleep(0.05)
+            running["now"] -= 1
+            item.status = JobStatus.COMPLETED
+            item.filename = "x.pdf"
+
+        monkeypatch.setattr(routes_collection, "_process_collection_item", fake_process)
+        monkeypatch.setattr(routes_collection, "MAX_CONCURRENT_SOURCES", 3)
+        monkeypatch.setattr(routes_collection, "validate_url_security", lambda url: (True, ""))
+        col = client.post("/api/collections", json={"title": "T"}).json()["collection"]
+        for i in range(7):
+            client.post(f"/api/collections/{col['id']}/urls", json={"url": f"https://example.com/{i}", "title": f"C{i}"})
+        client.post(f"/api/collections/{col['id']}/generate", json={})
+        status = client.get(f"/api/collections/{col['id']}/status").json()["collection"]
+        assert status["status"] == "completed"
+        assert [i["title"] for i in status["items"]] == [f"C{i}" for i in range(7)]  # order kept
+        assert running["max"] == 3
+
+
+class TestThemedGeneratedPages:
+    def _first_page_corner(self, theme):
+        import pymupdf
+        doc = pymupdf.open()
+        doc.new_page().insert_text((72, 100), "Body", fontsize=20)
+        col = client.post("/api/collections", json={"title": "Themed"}).json()["collection"]
+        client.post(f"/api/collections/{col['id']}/upload", files={"file": ("a.pdf", doc.tobytes(), "application/pdf")})
+        merged = client.post(f"/api/collections/{col['id']}/merge", json={
+            "theme": theme, "add_cover_page": True, "add_source_separator": True, "generate_toc": True,
+        }).json()
+        assert merged["success"], merged
+        assert merged["collection"]["theme"] == theme
+        pdf = pymupdf.open("pdf", client.get(f"/api/collections/{col['id']}/download").content)
+        pixels = [pdf[i].get_pixmap(dpi=20).pixel(1, 1) for i in range(3)]  # contents, cover, separator
+        return pixels
+
+    def test_dark_theme_pages(self):
+        for pixel in self._first_page_corner("dark"):
+            assert max(pixel) < 40
+
+    def test_light_theme_pages_stay_white(self):
+        for pixel in self._first_page_corner("light"):
+            assert min(pixel) > 245

@@ -122,7 +122,7 @@ Click **PDF settings** under the source list to open them. Everything except the
 | **Author** | Stored in the PDF's metadata. |
 | **Page size** | A4 or Letter (applies to webpages; uploaded PDFs keep their own size). |
 | **Font size / Font family** | Text style for converted webpages. |
-| **Theme** | **Light** (white pages), **Sepia** (warm, paper-like) or **Dark** (dark pages, light text). Applies to converted webpages; uploaded PDFs and images keep their own look. |
+| **Theme** | **Light** (white pages), **Sepia** (warm, paper-like) or **Dark** (dark pages, light text). Applies to converted webpages and to the cover, separator and contents pages added when merging; uploaded PDFs and images keep their own look. |
 | **Line spacing** | Compact, Normal or Relaxed space between lines. |
 | **Images / Links / Code blocks** | Turn these parts of webpages on or off. |
 | **Contents page** | Adds a clickable table of contents as the first page. |
@@ -324,7 +324,7 @@ On macOS, use `Cmd` instead of `Ctrl`. The list is also available in the app und
 
 - **Up to 20 sources** per collection and **50 MB per uploaded file** (defaults; the server owner can change these).
 - **Your work lives on the server only while the session is active.** A collection that isn't used for **1 hour** (default) expires, and so does everything if the server restarts. Download your PDF when you're done. The browser warns you before you close the page with work in progress.
-- Sources are processed **one after another**, so a long list of links takes longer.
+- Up to **3 sources are converted at the same time** (default), so a long list of links builds noticeably faster — but it is still not instant, and very long pages take the most time.
 - Some websites block automated access, or load their content in ways that can't be extracted. Try a different page or print it to PDF and upload it.
 - **Theme:** the ☾/☀ button in the top bar switches between light and dark. By default the app follows your system setting.
 
@@ -365,6 +365,10 @@ Copy `.env.example` to `.env` and adjust these values. See the [README](../READM
 | `OUTPUT_DIR` | `output` | Where generated PDFs are stored |
 | `PDF_RETENTION_HOURS` | `1` | Collections idle longer than this expire; their files and other old files are then deleted |
 | `CLEANUP_INTERVAL_MINUTES` | `15` | How often the clean-up runs (also once at start-up) |
+| `MAX_CONCURRENT_SOURCES` | `3` | How many sources of one build are fetched and converted at the same time |
+| `RENDER_WORKERS` | `2` | Worker processes that convert pages in parallel (capped at the CPU count). Each can use **300–550 MB** on a long page — on a host with 512 MB of RAM set this to `0` (convert inside the server, one at a time) |
+| `RENDER_WORKER_MAX_TASKS` | `10` | A worker is replaced after this many pages, so memory from a big page is given back (Python 3.11+) |
+| `MAX_BROWSERS` | `1` | Headless browsers allowed to run at once for JavaScript-heavy pages (each uses a lot of memory) |
 
 ### HTTP API
 
@@ -378,7 +382,7 @@ PATCH  /api/collections/{id}/urls/{item}        rename a source       {"title": 
 POST   /api/collections/{id}/upload             upload a file         (multipart "file")
 POST   /api/collections/{id}/generate           convert all sources   (layout settings, "theme", "line_spacing")
 GET    /api/collections/{id}/status             poll progress
-POST   /api/collections/{id}/merge              merge into one PDF
+POST   /api/collections/{id}/merge              merge into one PDF   ("theme" colours the cover, separator and contents pages)
 POST   /api/collections/{id}/edit-pages         {"keep_pages": [...], "rotations_by_position": [...]}
 POST   /api/collections/{id}/insert-file        insert a file or link (multipart)
 POST   /api/collections/{id}/edit-index         bookmarks

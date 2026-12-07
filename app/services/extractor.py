@@ -3,6 +3,7 @@ Page2PDF — Content Extractor
 Smart extraction using multiple strategies with quality scoring.
 """
 
+import asyncio
 import re
 import logging
 from typing import Optional, List, Dict
@@ -428,7 +429,12 @@ def _extract_images(soup, base_url: str) -> List[Dict]:
 async def extract_content(html: str, url: str) -> ExtractedContent:
     """
     Main extraction function. Uses multiple strategies and picks the best result.
+    Runs in a worker thread so parsing a large page doesn't block other requests.
     """
+    return await asyncio.to_thread(extract_content_sync, html, url)
+
+
+def extract_content_sync(html: str, url: str) -> ExtractedContent:
     results = []
 
     # Strategy 1: Trafilatura (best for articles)

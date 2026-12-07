@@ -1,10 +1,10 @@
 # Use official Python runtime as a parent image
-FROM python:3.10-slim
+FROM python:3.12-slim-bookworm
 
 # Set environment variables
-ENV PYTHONDONTWRITEBYTECODE 1
-ENV PYTHONUNBUFFERED 1
-ENV PLAYWRIGHT_BROWSERS_PATH /ms-playwright
+ENV PYTHONDONTWRITEBYTECODE=1
+ENV PYTHONUNBUFFERED=1
+ENV PLAYWRIGHT_BROWSERS_PATH=/ms-playwright
 
 # Install system dependencies required by WeasyPrint and Playwright
 RUN apt-get update && apt-get install -y \
