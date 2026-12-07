@@ -3,6 +3,7 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <meta name="p2p-max-sources" content="{{MAX_SOURCES}}">
     <meta name="description" content="Page2PDF — Turn webpages, PDFs and images into one clean, beautifully formatted PDF. Merge, reorder, rotate, number and protect pages before you download.">
     <meta name="keywords" content="webpage to pdf, article to pdf, merge pdf, study notes, documentation pdf, url to pdf">
     <meta name="theme-color" content="#0b0b12">
@@ -671,7 +672,7 @@
                 <div class="about-stats" data-reveal style="--delay:.1s">
                     <div class="stat"><span class="stat-value">3</span><span class="stat-label">Extraction strategies</span></div>
                     <div class="stat"><span class="stat-value">3</span><span class="stat-label">Source types</span></div>
-                    <div class="stat"><span class="stat-value">20</span><span class="stat-label">Sources per collection</span></div>
+                    <div class="stat"><span class="stat-value">{{MAX_SOURCES}}</span><span class="stat-label">Sources per collection</span></div>
                     <div class="stat"><span class="stat-value">0</span><span class="stat-label">Ads in your PDF</span></div>
                 </div>
             </div>
@@ -699,7 +700,7 @@
                     </details>
                     <details>
                         <summary>How many sources can I combine?<svg class="i"><use href="#i-plus"/></svg></summary>
-                        <p>Up to 20 sources per collection, and up to 50&nbsp;MB per uploaded file by default. You can paste a whole list of links at once.</p>
+                        <p>Up to {{MAX_SOURCES}} sources per collection, and up to {{MAX_UPLOAD_MB}}&nbsp;MB per uploaded file. You can paste a whole list of links at once, and a whole set of photos counts as just one source.</p>
                     </details>
                     <details>
                         <summary>How does the password protection work?<svg class="i"><use href="#i-plus"/></svg></summary>

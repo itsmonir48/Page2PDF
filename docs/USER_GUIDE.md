@@ -81,7 +81,7 @@ Instead of copying every chapter's link, let Page2PDF find them:
 Good to know:
 
 - Only links in the same section of the site are shown at first. Turn on **Show every link on this site** to see everything else on the page (menus, other sections).
-- The counter shows how many free slots your collection has left (20 sources by default). You can't add more than that.
+- The counter shows how many free slots your collection has left (40 sources by default; a set of combined images counts as one). You can't add more than that.
 - Chapters already in your list are hidden.
 - Works best with documentation and tutorial sites that have a contents page (Python docs, MDN guides, most "Read the Docs" sites, course pages).
 
@@ -327,7 +327,7 @@ On macOS, use `Cmd` instead of `Ctrl`. The list is also available in the app und
 
 ## Limits and good to know
 
-- **Up to 20 sources** per collection and **50 MB per uploaded file** (defaults; the server owner can change these).
+- **Up to 40 sources** per collection and **50 MB per uploaded file** (defaults; the server owner can change these).
 - **Your work lives on the server only while the session is active.** A collection that isn't used for **1 hour** (default) expires, and so does everything if the server restarts. Download your PDF when you're done. The browser warns you before you close the page with work in progress.
 - Up to **3 sources are converted at the same time** (default), so a long list of links builds noticeably faster — but it is still not instant, and very long pages take the most time.
 - Some websites block automated access, or load their content in ways that can't be extracted. Try a different page or print it to PDF and upload it.
@@ -359,7 +359,7 @@ Copy `.env.example` to `.env` and adjust these values. See the [README](../READM
 | Variable | Default | Purpose |
 |---|---|---|
 | `APP_HOST` / `APP_PORT` | `0.0.0.0` / `8000` | Address the server listens on |
-| `MAX_URLS_PER_COLLECTION` | `20` | Maximum sources per collection |
+| `MAX_URLS_PER_COLLECTION` | `40` | Maximum sources per collection (shown on the homepage too) |
 | `MAX_UPLOAD_SIZE_MB` | `50` | Maximum size of one uploaded file |
 | `MAX_PAGE_SIZE_MB` | `20` | Maximum size of a fetched webpage |
 | `REQUEST_TIMEOUT` | `30` | Seconds to wait for a webpage |

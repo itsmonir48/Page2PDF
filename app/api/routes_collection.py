@@ -74,7 +74,7 @@ def live_collection_files() -> set:
         files |= collection_files(col)
     return files
 
-MAX_URLS_PER_COLLECTION = int(os.getenv("MAX_URLS_PER_COLLECTION", "20"))
+MAX_URLS_PER_COLLECTION = int(os.getenv("MAX_URLS_PER_COLLECTION", "40"))
 IMAGE_EXTENSIONS = {".png", ".jpg", ".jpeg", ".webp"}
 SUPPORTED_UPLOAD_EXTENSIONS = IMAGE_EXTENSIONS | {".pdf"}
 MAX_IMAGES_PER_UPLOAD = int(os.getenv("MAX_IMAGES_PER_UPLOAD", "200"))

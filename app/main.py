@@ -108,7 +108,14 @@ async def serve_homepage():
     """Serve the main homepage."""
     index_path = TEMPLATES_DIR / "index.html"
     if index_path.exists():
-        return HTMLResponse(content=index_path.read_text(encoding="utf-8"))
+        from app.api.routes_collection import MAX_URLS_PER_COLLECTION, MAX_UPLOAD_SIZE_MB
+        # Show the limits this server really uses (they can be changed with environment variables).
+        html = (
+            index_path.read_text(encoding="utf-8")
+            .replace("{{MAX_SOURCES}}", str(MAX_URLS_PER_COLLECTION))
+            .replace("{{MAX_UPLOAD_MB}}", f"{MAX_UPLOAD_SIZE_MB:g}")
+        )
+        return HTMLResponse(content=html)
     return HTMLResponse(content="<h1>Page2PDF</h1><p>Template not found.</p>", status_code=500)
 
 

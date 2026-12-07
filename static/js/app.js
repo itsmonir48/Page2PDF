@@ -13,6 +13,7 @@
     ));
     const icon = (name, cls = '') => `<svg class="i ${cls}"><use href="#i-${name}"/></svg>`;
     const plural = (n, word) => `${n} ${word}${n === 1 ? '' : 's'}`;
+    const MAX_SOURCES = Number(document.querySelector('meta[name="p2p-max-sources"]')?.content) || 40;
     const formatMb = (mb) => (mb >= 1 ? `${mb.toFixed(1)} MB` : `${Math.max(1, Math.round(mb * 1024))} KB`);
     const storage = {
         get(key, fallback) {
@@ -731,7 +732,7 @@
         const addBtn = $('import-add-btn');
         let links = [];
         let selected = new Set();
-        let maxSources = 20;
+        let maxSources = MAX_SOURCES;
 
         const existing = () => new Set([...items, ...pending].map((i) => i.url));
         const slots = () => Math.max(0, maxSources - items.length - pending.length);
@@ -786,7 +787,7 @@
             try {
                 const data = await api('/api/discover-links', { method: 'POST', json: { url: normalizeUrl(raw) } });
                 links = data.links;
-                maxSources = data.max_sources || 20;
+                maxSources = data.max_sources || MAX_SOURCES;
                 selected = new Set();
                 filterEl.value = '';
                 showAllEl.checked = !links.some((l) => l.recommended);

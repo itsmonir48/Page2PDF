@@ -210,3 +210,19 @@ class TestThemedGeneratedPages:
     def test_light_theme_pages_stay_white(self):
         for pixel in self._first_page_corner("light"):
             assert min(pixel) > 245
+
+
+class TestHomepageLimits:
+    def test_default_limit_is_40(self):
+        html = client.get("/").text
+        assert "{{" not in html
+        assert '<meta name="p2p-max-sources" content="40">' in html
+        assert '<span class="stat-value">40</span>' in html
+        assert "Up to 40 sources per collection" in html
+
+    def test_homepage_follows_the_setting(self, monkeypatch):
+        monkeypatch.setattr(routes_collection, "MAX_URLS_PER_COLLECTION", 25)
+        monkeypatch.setattr(routes_collection, "MAX_UPLOAD_SIZE_MB", 12.5)
+        html = client.get("/").text
+        assert '<span class="stat-value">25</span>' in html
+        assert "Up to 25 sources" in html and "12.5&nbsp;MB" in html

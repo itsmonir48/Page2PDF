@@ -208,7 +208,7 @@ class DiscoverLinksResponse(BaseModel):
     success: bool
     title: Optional[str] = None
     links: List[DiscoveredLink] = Field(default_factory=list)
-    max_sources: int = 20
+    max_sources: int = 40
     error: Optional[str] = None
 
 
