@@ -4,6 +4,7 @@ FastAPI application setup with routes, static files, and middleware.
 """
 
 import os
+import asyncio
 import logging
 from contextlib import asynccontextmanager
 from pathlib import Path
@@ -19,7 +20,10 @@ load_dotenv()
 
 from app.api.routes_extract import router as extract_router
 from app.api.routes_pdf import router as pdf_router
-from app.api.routes_collection import router as collection_router
+from app.api.routes_collection import (
+    router as collection_router, prune_idle_collections, live_collection_files,
+)
+from app.api.routes_pdf import prune_old_jobs
 from app.utils.file_utils import get_output_dir, cleanup_old_files
 
 # Configure logging
@@ -36,16 +40,38 @@ STATIC_DIR = BASE_DIR / "static"
 TEMPLATES_DIR = BASE_DIR / "templates"
 
 
+RETENTION_HOURS = float(os.getenv("PDF_RETENTION_HOURS", "1"))
+CLEANUP_INTERVAL_MINUTES = float(os.getenv("CLEANUP_INTERVAL_MINUTES", "15"))
+
+
+def run_cleanup() -> None:
+    """Expire idle sessions, then delete old files that no live session uses."""
+    prune_idle_collections(RETENTION_HOURS)
+    prune_old_jobs(RETENTION_HOURS)
+    cleanup_old_files(max_age_hours=RETENTION_HOURS, keep=live_collection_files())
+
+
+async def _cleanup_loop() -> None:
+    while True:
+        await asyncio.sleep(CLEANUP_INTERVAL_MINUTES * 60)
+        try:
+            await asyncio.to_thread(run_cleanup)
+        except Exception as e:  # never let the loop die
+            logger.error(f"Periodic cleanup failed: {e}", exc_info=True)
+
+
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     """Application lifespan events."""
     # Startup
     logger.info("Page2PDF starting up...")
     get_output_dir()  # Ensure output directory exists
-    cleanup_old_files(max_age_hours=float(os.getenv("PDF_RETENTION_HOURS", "1")))
+    run_cleanup()
+    cleanup_task = asyncio.create_task(_cleanup_loop())
     logger.info("Page2PDF ready!")
     yield
     # Shutdown
+    cleanup_task.cancel()
     logger.info("Page2PDF shutting down...")
 
 

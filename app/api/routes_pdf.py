@@ -29,6 +29,22 @@ router = APIRouter()
 jobs: Dict[str, dict] = {}
 
 
+def prune_old_jobs(max_age_hours: float) -> int:
+    """Forget single-page jobs older than max_age_hours."""
+    cutoff = datetime.now().timestamp() - max_age_hours * 3600
+    expired = []
+    for job_id, job in jobs.items():
+        try:
+            created = datetime.fromisoformat(job.get("created_at") or "").timestamp()
+        except ValueError:
+            created = 0
+        if created < cutoff:
+            expired.append(job_id)
+    for job_id in expired:
+        jobs.pop(job_id, None)
+    return len(expired)
+
+
 def _update_job(job_id: str, **kwargs):
     """Update job status."""
     if job_id in jobs:

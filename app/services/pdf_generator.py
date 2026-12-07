@@ -31,6 +31,55 @@ PAGE_SIZES = {
 }
 
 
+LINE_HEIGHTS = {"compact": 1.5, "normal": 1.8, "relaxed": 2.05}
+
+# Colour overrides appended after the template's own styles (same selectors, later wins).
+_THEME_CSS = {
+    "sepia": """
+        @page { background: #f6efdf; }
+        body { color: #3b3024; }
+        .document-title, h1, h2, h3, h4, h5, h6, dt, .toc-title { color: #2b2118; }
+        h2 { color: #7a4314; }
+        h3 { color: #5c3a1a; }
+        .document-header, .toc-title { border-color: #8a4b0f; }
+        .document-meta, .meta-item, .meta-label, figcaption { color: #7d6b55; }
+        a, .source-link, .toc-link { color: #8a4b0f; border-bottom-color: #8a4b0f; }
+        .toc-section, blockquote, tr:nth-child(even), thead, th { background: #efe4cc; color: #3b3024; }
+        p code, li code, td code, span code { background: #ecdfc3; color: #9a3412; }
+        table, th, td, hr, blockquote { border-color: #dccdaf; }
+    """,
+    "dark": """
+        @page { background: #16161e; }
+        body { color: #d5d8e2; }
+        .document-title, h1, h4, h5, h6, dt, .toc-title, .toc-text { color: #f1f2f7; }
+        h2 { color: #a5b4fc; }
+        h3 { color: #c7d2fe; }
+        .document-meta, .meta-item, .meta-label, figcaption { color: #9aa0b4; }
+        a, .source-link, .toc-link { color: #8ab4ff; border-bottom-color: #8ab4ff; }
+        .document-header { border-color: #2c2e3c; }
+        .toc-section, blockquote, tr:nth-child(even), thead, th { background: #20212c; color: #d5d8e2; }
+        td { color: #d5d8e2; }
+        p code, li code, td code, span code { background: #262838; color: #fda4af; }
+        table, th, td, hr, blockquote { border-color: #34364a; }
+        img { background: #ffffff; }
+        .highlight { background: #4a3b10; color: #fde68a; }
+    """,
+}
+
+
+def _reading_css(theme: str = "light", line_spacing: str = "normal") -> str:
+    """Extra CSS for the reading theme and line spacing; empty for the defaults."""
+    parts = []
+    if theme in _THEME_CSS:
+        parts.append(_THEME_CSS[theme])
+    if line_spacing in LINE_HEIGHTS and line_spacing != "normal":
+        lh = LINE_HEIGHTS[line_spacing]
+        parts.append(f"body, body p, body li {{ line-height: {lh}; }}")
+    if not parts:
+        return ""
+    return "<style>/* reading options */" + "\n".join(parts) + "</style>"
+
+
 def _generate_toc_html(headings: List[Dict]) -> str:
     """Generate a Table of Contents HTML section."""
     if not headings:
@@ -94,6 +143,8 @@ def _build_pdf_html(
     include_toc: bool = True,
     include_code: bool = True,
     font_family: str = "system",
+    theme: str = "light",
+    line_spacing: str = "normal",
 ) -> str:
     """Build the complete HTML document for PDF generation."""
 
@@ -174,6 +225,10 @@ def _build_pdf_html(
     html = html.replace("{{SOURCE_URL}}", source_url or "")
     html = html.replace("{{GENERATION_DATE}}", generation_date)
 
+    reading_css = _reading_css(theme, line_spacing)
+    if reading_css:
+        html = html.replace("</head>", reading_css + "</head>", 1)
+
     return html
 
 
@@ -187,7 +242,9 @@ async def generate_pdf(
     include_links: bool = True,
     include_toc: bool = True,
     include_code: bool = True,
-    font_family: str = "system"
+    font_family: str = "system",
+    theme: str = "light",
+    line_spacing: str = "normal",
 ) -> Optional[str]:
     """
     Generate a PDF from extracted content.
@@ -215,6 +272,8 @@ async def generate_pdf(
             include_toc=include_toc,
             include_code=include_code,
             font_family=font_family,
+            theme=theme,
+            line_spacing=line_spacing,
         )
 
         # Generate filename

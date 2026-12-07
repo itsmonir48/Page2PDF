@@ -27,6 +27,18 @@ class FontFamily(str, Enum):
     MONOSPACE = "monospace"
 
 
+class ReadingTheme(str, Enum):
+    LIGHT = "light"
+    SEPIA = "sepia"
+    DARK = "dark"
+
+
+class LineSpacing(str, Enum):
+    COMPACT = "compact"
+    NORMAL = "normal"
+    RELAXED = "relaxed"
+
+
 class JobStatus(str, Enum):
     QUEUED = "queued"
     VALIDATING = "validating"
@@ -141,6 +153,7 @@ class CollectionItem(BaseModel):
     filename: Optional[str] = None
     error: Optional[str] = None
     page_count: int = 0
+    title_locked: bool = False  # set when the user renamed the source; generation keeps it
 
 
 class Collection(BaseModel):
@@ -172,6 +185,30 @@ class CollectionCreateRequest(BaseModel):
 
 class CollectionAddUrlRequest(BaseModel):
     url: str
+    # When given (e.g. from link import), the page is not fetched just to read its title.
+    title: Optional[str] = Field(None, max_length=300)
+
+
+class RenameItemRequest(BaseModel):
+    title: str = Field(..., min_length=1, max_length=300)
+
+
+class DiscoverLinksRequest(BaseModel):
+    url: str
+
+
+class DiscoveredLink(BaseModel):
+    url: str
+    text: str
+    recommended: bool = False
+
+
+class DiscoverLinksResponse(BaseModel):
+    success: bool
+    title: Optional[str] = None
+    links: List[DiscoveredLink] = Field(default_factory=list)
+    max_sources: int = 20
+    error: Optional[str] = None
 
 
 class CollectionReorderRequest(BaseModel):
@@ -186,6 +223,8 @@ class CollectionGenerateRequest(BaseModel):
     include_links: bool = Field(True)
     include_toc: bool = Field(True)
     include_code: bool = Field(True)
+    theme: ReadingTheme = Field(ReadingTheme.LIGHT)
+    line_spacing: LineSpacing = Field(LineSpacing.NORMAL)
 
 
 class CollectionMergeRequest(BaseModel):

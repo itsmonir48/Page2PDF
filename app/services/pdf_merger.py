@@ -358,6 +358,21 @@ def edit_pdf_pages(
             
         # Copy metadata
         output_doc.set_metadata(source_doc.metadata)
+
+        # Carry bookmarks over to the pages' new positions (first copy of a duplicated page).
+        new_position = {}
+        for new_idx, source_idx in enumerate(valid_pages):
+            new_position.setdefault(source_idx, new_idx + 1)
+        remapped = []
+        for level, title, page, *_ in source_doc.get_toc(simple=True):
+            target = new_position.get(page - 1)
+            if target is None:
+                continue
+            # Keep the outline valid after entries are dropped: start at 1, never skip a level.
+            previous = remapped[-1][0] if remapped else 0
+            remapped.append([min(level, previous + 1), title, target])
+        if remapped:
+            output_doc.set_toc(remapped)
         
         edited_filename = f"edited_{generate_unique_filename()}.pdf"
         edited_path = output_dir / edited_filename

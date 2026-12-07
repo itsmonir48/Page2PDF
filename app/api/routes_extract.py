@@ -6,7 +6,10 @@ Handles content extraction from URLs.
 import logging
 from fastapi import APIRouter, HTTPException
 
-from app.models.schemas import ExtractRequest, ExtractResponse
+from app.models.schemas import (
+    ExtractRequest, ExtractResponse, DiscoverLinksRequest, DiscoverLinksResponse, DiscoveredLink,
+)
+from app.services.link_discovery import discover_links
 from app.services.security import validate_url_security
 from app.services.fetcher import fetch_webpage
 from app.services.extractor import extract_content
@@ -14,6 +17,26 @@ from app.utils.url_utils import normalize_url, is_valid_url_format
 
 logger = logging.getLogger(__name__)
 router = APIRouter()
+
+
+@router.post("/discover-links", response_model=DiscoverLinksResponse)
+async def discover_index_links(request: DiscoverLinksRequest):
+    """List the article links on a tutorial or documentation index page."""
+    from app.api.routes_collection import MAX_URLS_PER_COLLECTION
+
+    url = normalize_url(request.url)
+    if not is_valid_url_format(url):
+        return DiscoverLinksResponse(success=False, error="Invalid URL format.", max_sources=MAX_URLS_PER_COLLECTION)
+
+    title, links, error = await discover_links(url)
+    if error:
+        return DiscoverLinksResponse(success=False, title=title, error=error, max_sources=MAX_URLS_PER_COLLECTION)
+    return DiscoverLinksResponse(
+        success=True,
+        title=title,
+        links=[DiscoveredLink(**link) for link in links],
+        max_sources=MAX_URLS_PER_COLLECTION,
+    )
 
 
 @router.post("/extract", response_model=ExtractResponse)

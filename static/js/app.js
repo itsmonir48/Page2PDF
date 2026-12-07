@@ -204,8 +204,18 @@
         code: $('setting-code'),
         cover: $('setting-cover'),
         separator: $('setting-separator'),
+        lineSpacing: $('setting-line-spacing'),
     };
-    const PERSISTED = ['author', 'pageSize', 'fontSize', 'fontFamily', 'images', 'links', 'toc', 'code', 'cover', 'separator'];
+    const PERSISTED = ['author', 'pageSize', 'fontSize', 'fontFamily', 'images', 'links', 'toc', 'code', 'cover', 'separator', 'lineSpacing'];
+    const themeRadios = Array.from(document.querySelectorAll('input[name="reading-theme"]'));
+    function readingTheme() {
+        const checked = themeRadios.find((r) => r.checked);
+        return checked ? checked.value : 'light';
+    }
+    function setReadingTheme(value) {
+        themeRadios.forEach((r) => { r.checked = r.value === value; });
+        if (!themeRadios.some((r) => r.checked)) themeRadios[0].checked = true;
+    }
     (function restoreSettings() {
         const saved = storage.get('p2p-settings', {});
         PERSISTED.forEach((key) => {
@@ -214,6 +224,7 @@
             if (el.type === 'checkbox') el.checked = Boolean(saved[key]);
             else el.value = saved[key];
         });
+        if (saved.theme) setReadingTheme(saved.theme);
     })();
     function saveSettings() {
         const out = {};
@@ -221,8 +232,10 @@
             const el = settings[key];
             out[key] = el.type === 'checkbox' ? el.checked : el.value;
         });
+        out.theme = readingTheme();
         storage.set('p2p-settings', out);
     }
+    themeRadios.forEach((r) => r.addEventListener('change', saveSettings));
     PERSISTED.forEach((key) => settings[key].addEventListener('change', saveSettings));
     settings.author.addEventListener('input', saveSettings);
 
@@ -242,6 +255,8 @@
             include_links: settings.links.checked,
             include_toc: settings.toc.checked,
             include_code: settings.code.checked,
+            theme: readingTheme(),
+            line_spacing: settings.lineSpacing.value,
         };
     }
     const documentTitle = () => settings.title.value.trim() || 'Study Material Collection';
@@ -307,12 +322,16 @@
         }
         let added = 0;
         const failures = [];
-        for (const url of urls) {
-            const temp = { id: 'tmp_' + Math.random().toString(36).slice(2), url, title: 'Fetching page title…', pending: true };
+        for (const entry of urls) {
+            const url = typeof entry === 'string' ? entry : entry.url;
+            const knownTitle = typeof entry === 'string' ? null : (entry.title || null);
+            const temp = { id: 'tmp_' + Math.random().toString(36).slice(2), url, title: knownTitle || 'Fetching page title…', pending: true };
             pending.push(temp);
             renderSources();
             try {
-                const data = await api(`/api/collections/${collectionId}/urls`, { method: 'POST', json: { url } });
+                const data = await api(`/api/collections/${collectionId}/urls`, {
+                    method: 'POST', json: knownTitle ? { url, title: knownTitle } : { url },
+                });
                 pending = pending.filter((p) => p !== temp);
                 syncFromServer(data.collection);
                 added++;
@@ -325,7 +344,7 @@
         }
         if (failures.length === 1 && urls.length === 1) showError(failures[0].split(': ').slice(1).join(': '));
         else if (failures.length) showError(`${failures.length} link(s) could not be added. ${failures[0]}`);
-        if (added > 1) toast(`Added ${added} links`, 'success');
+        if (added > 1) toast(`Added ${plural(added, 'link')}`, 'success');
     }
 
     async function addFromInput() {
@@ -459,6 +478,7 @@
                     </div>
                     ${isPending ? '<span class="spinner" style="color:var(--accent-text);margin-right:8px"></span>' : `
                     <div class="source-actions">
+                        <button class="icon-btn" type="button" data-action="details" aria-label="Rename or preview" title="Rename / preview">${icon('edit')}</button>
                         <button class="icon-btn" type="button" data-action="up" aria-label="Move up" ${index === 0 ? 'disabled' : ''}>${icon('up')}</button>
                         <button class="icon-btn" type="button" data-action="down" aria-label="Move down" ${index >= items.length - 1 ? 'disabled' : ''}>${icon('down')}</button>
                         <button class="icon-btn danger" type="button" data-action="remove" aria-label="Remove">${icon('trash')}</button>
@@ -468,10 +488,16 @@
     }
 
     sourceList.addEventListener('click', (e) => {
+        const row = e.target.closest('.source-item');
+        if (!row || row.classList.contains('is-pending')) return;
         const btn = e.target.closest('button[data-action]');
-        if (!btn) return;
-        const id = btn.closest('.source-item').dataset.id;
-        if (btn.dataset.action === 'up') moveSource(id, -1);
+        if (!btn) {
+            if (e.target.closest('.source-body')) sourceDetails.open(row.dataset.id);
+            return;
+        }
+        const id = row.dataset.id;
+        if (btn.dataset.action === 'details') sourceDetails.open(id);
+        else if (btn.dataset.action === 'up') moveSource(id, -1);
         else if (btn.dataset.action === 'down') moveSource(id, 1);
         else if (btn.dataset.action === 'remove') removeSource(id);
     });
@@ -572,6 +598,211 @@
         urlInput.focus();
         showError('');
     }));
+
+    // ── Source details (rename + content preview) ───────────────
+    const sourceDetails = (() => {
+        const modal = $('source-modal');
+        const urlEl = $('source-modal-url');
+        const input = $('source-title-input');
+        const preview = $('source-preview');
+        const errorEl = $('source-error');
+        const saveBtn = $('source-save-btn');
+        let currentId = null;
+        let request = 0;
+
+        function renderPreview(data) {
+            const words = data.word_count || 0;
+            const minutes = Math.max(1, Math.round(words / 200));
+            const badges = [
+                `<span class="pill">${words.toLocaleString()} words</span>`,
+                `<span class="pill">~${minutes} min read</span>`,
+                data.heading_count ? `<span class="pill">${plural(data.heading_count, 'heading')}</span>` : '',
+                data.has_code_blocks ? '<span class="pill pill-accent">Code</span>' : '',
+                data.has_images ? '<span class="pill pill-success">Images</span>' : '',
+                data.has_tables ? '<span class="pill">Tables</span>' : '',
+            ].join('');
+            const suggest = data.title && data.title !== input.value.trim()
+                ? `<div class="preview-suggest">Page title: <strong></strong><button class="link-btn" type="button" data-use-title>Use it</button></div>`
+                : '';
+            preview.innerHTML = `<div class="preview-stats">${badges}</div>${suggest}<p class="preview-excerpt"></p>`;
+            preview.querySelector('.preview-excerpt').textContent = data.content_preview || '';
+            const strong = preview.querySelector('.preview-suggest strong');
+            if (strong) strong.textContent = data.title;
+            const use = preview.querySelector('[data-use-title]');
+            if (use) use.addEventListener('click', () => { input.value = data.title; use.parentElement.remove(); input.focus(); });
+        }
+
+        async function open(id) {
+            const item = items.find((i) => i.id === id);
+            if (!item) return;
+            currentId = id;
+            errorEl.textContent = '';
+            input.value = item.title || '';
+            const kind = sourceKind(item);
+            urlEl.textContent = kind === 'web' ? item.url : `Uploaded ${kind === 'pdf' ? 'PDF' : 'image'} · ${item.url.replace('local://', '')}`;
+            openModal(modal);
+            setTimeout(() => input.select(), 40);
+            if (kind !== 'web') { preview.innerHTML = ''; return; }
+            const token = ++request;
+            preview.innerHTML = '<div class="preview-loading"><span class="spinner"></span>Reading the page…</div>';
+            try {
+                const data = await api('/api/extract', { method: 'POST', json: { url: item.url } });
+                if (token === request && currentId === id) renderPreview(data);
+            } catch (e) {
+                if (token !== request) return;
+                preview.innerHTML = '<p class="preview-warning"></p>';
+                preview.querySelector('p').textContent = `Couldn't preview this page: ${e.message}`;
+            }
+        }
+
+        async function save() {
+            const item = items.find((i) => i.id === currentId);
+            const title = input.value.trim();
+            if (!item) { closeModal(modal); return; }
+            if (!title) { errorEl.textContent = 'Enter a title.'; return; }
+            if (title === item.title) { closeModal(modal); return; }
+            setLoading(saveBtn, true);
+            try {
+                const data = await api(`/api/collections/${collectionId}/urls/${encodeURIComponent(currentId)}`, { method: 'PATCH', json: { title } });
+                syncFromServer(data.collection);
+                closeModal(modal);
+                toast('Source renamed', 'success');
+            } catch (e) {
+                errorEl.textContent = e.message;
+            } finally {
+                setLoading(saveBtn, false);
+            }
+        }
+
+        saveBtn.addEventListener('click', save);
+        input.addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); save(); } });
+        modal.onclose = () => { request++; currentId = null; };
+        return { open };
+    })();
+
+    // ── Import chapters from an index page ──────────────────────
+    (() => {
+        const modal = $('import-modal');
+        const urlEl = $('import-url-input');
+        const findBtn = $('import-find-btn');
+        const errorEl = $('import-error');
+        const results = $('import-results');
+        const filterEl = $('import-filter-input');
+        const showAllEl = $('import-show-all');
+        const showAllRow = $('import-show-all-row');
+        const allCount = $('import-all-count');
+        const listEl = $('import-list');
+        const slotsEl = $('import-slots');
+        const selectBtn = $('import-select-btn');
+        const addBtn = $('import-add-btn');
+        let links = [];
+        let selected = new Set();
+        let maxSources = 20;
+
+        const existing = () => new Set([...items, ...pending].map((i) => i.url));
+        const slots = () => Math.max(0, maxSources - items.length - pending.length);
+        function visible() {
+            const q = filterEl.value.trim().toLowerCase();
+            const have = existing();
+            return links.filter((l) => (showAllEl.checked || l.recommended)
+                && !have.has(l.url)
+                && (!q || l.text.toLowerCase().includes(q) || l.url.toLowerCase().includes(q)));
+        }
+        function shortPath(url) {
+            try { const u = new URL(url); return u.pathname + u.search; } catch (e) { return url; }
+        }
+
+        function render() {
+            const vis = visible();
+            const recommendedCount = links.filter((l) => l.recommended).length;
+            showAllRow.hidden = recommendedCount === links.length;
+            allCount.textContent = `${links.length} links`;
+            listEl.innerHTML = vis.length ? vis.map((l, i) => `
+                <li><label class="import-item">
+                    <input type="checkbox" data-url="${escapeHtml(l.url)}" ${selected.has(l.url) ? 'checked' : ''}>
+                    <span class="num">${i + 1}</span>
+                    <span class="source-body">
+                        <span class="source-title" style="display:block">${escapeHtml(l.text)}</span>
+                        <span class="source-meta" style="display:block">${escapeHtml(shortPath(l.url))}</span>
+                    </span>
+                </label></li>`).join('')
+                : '<li class="import-empty">No links match.</li>';
+            updateFooter();
+        }
+
+        function updateFooter() {
+            const free = slots();
+            const vis = visible();
+            slotsEl.textContent = `${selected.size} selected · ${plural(free, 'slot')} left`;
+            slotsEl.classList.toggle('is-over', selected.size > free);
+            addBtn.disabled = !selected.size || selected.size > free;
+            addBtn.querySelector('.btn-text').textContent = selected.size ? `Add ${plural(selected.size, 'chapter')}` : 'Add chapters';
+            const target = Math.min(free, vis.length);
+            const allPicked = vis.length > 0 && vis.slice(0, target).every((l) => selected.has(l.url)) && selected.size >= target;
+            selectBtn.textContent = allPicked && selected.size ? 'Clear selection'
+                : vis.length > free ? `Select first ${free}` : 'Select all';
+            selectBtn.hidden = !vis.length;
+        }
+
+        async function find() {
+            const raw = urlEl.value.trim();
+            if (!raw) { errorEl.textContent = 'Paste the address of a contents or index page.'; urlEl.focus(); return; }
+            errorEl.textContent = '';
+            setLoading(findBtn, true, 'Looking…');
+            try {
+                const data = await api('/api/discover-links', { method: 'POST', json: { url: normalizeUrl(raw) } });
+                links = data.links;
+                maxSources = data.max_sources || 20;
+                selected = new Set();
+                filterEl.value = '';
+                showAllEl.checked = !links.some((l) => l.recommended);
+                results.hidden = false;
+                render();
+                if (!visible().length) errorEl.textContent = 'All the chapters found here are already in your list.';
+            } catch (e) {
+                results.hidden = true;
+                links = [];
+                errorEl.textContent = e.message;
+                updateFooter();
+            } finally {
+                setLoading(findBtn, false, 'Find chapters');
+            }
+        }
+
+        $('import-links-btn').addEventListener('click', () => {
+            errorEl.textContent = '';
+            const typed = urlInput.value.trim();
+            if (typed && !urlEl.value) urlEl.value = typed;
+            if (!links.length) results.hidden = true;
+            render();
+            openModal(modal);
+            setTimeout(() => urlEl.focus(), 40);
+        });
+        findBtn.addEventListener('click', find);
+        urlEl.addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); find(); } });
+        filterEl.addEventListener('input', render);
+        showAllEl.addEventListener('change', render);
+        listEl.addEventListener('change', (e) => {
+            const box = e.target.closest('input[type=checkbox]');
+            if (!box) return;
+            if (box.checked) selected.add(box.dataset.url); else selected.delete(box.dataset.url);
+            updateFooter();
+        });
+        selectBtn.addEventListener('click', () => {
+            const vis = visible();
+            if (selectBtn.textContent === 'Clear selection') selected = new Set();
+            else selected = new Set(vis.slice(0, slots()).map((l) => l.url));
+            render();
+        });
+        addBtn.addEventListener('click', async () => {
+            const chosen = links.filter((l) => selected.has(l.url)).map((l) => ({ url: l.url, title: l.text }));
+            if (!chosen.length) return;
+            closeModal(modal);
+            if (urlInput.value.trim() === urlEl.value.trim()) urlInput.value = '';
+            selected = new Set();
+            await addUrls(chosen);
+        });
+    })();
 
     // ── Workspace / stepper ─────────────────────────────────────
     const workspace = $('workspace');
@@ -903,7 +1134,7 @@
             dirtyNote.hidden = !isDirty();
             undoBtn.disabled = !undoStack.length;
             redoBtn.disabled = !redoStack.length;
-            ['pm-btn-remove-selected', 'pm-btn-keep-selected', 'pm-btn-rotate-selected', 'pm-btn-duplicate'].forEach((id) => { $(id).disabled = selected.size === 0; });
+            ['pm-btn-remove-selected', 'pm-btn-keep-selected', 'pm-btn-rotate-selected', 'pm-btn-duplicate', 'pm-btn-move-left', 'pm-btn-move-right'].forEach((id) => { $(id).disabled = selected.size === 0; });
             $('pm-btn-select-all').textContent = selected.size === pages.length && pages.length ? 'Select none' : 'Select all';
             const continueText = $('pm-btn-continue').querySelector('.btn-text');
             continueText.textContent = isDirty() ? 'Apply & continue' : 'Continue to export';
@@ -951,6 +1182,26 @@
                 selected = copies;
             });
             toast(`Duplicated ${plural(selected.size, 'page')}`, 'success');
+        }
+        function moveSelected(delta) {
+            if (!selected.size) return;
+            const isSel = (i) => selected.has(pages[i].key);
+            const canMove = delta < 0 ? !isSel(0) || pages.some((p, i) => i > 0 && isSel(i) && !isSel(i - 1))
+                : !isSel(pages.length - 1) || pages.some((p, i) => i < pages.length - 1 && isSel(i) && !isSel(i + 1));
+            if (!canMove) return;
+            mutate(() => {
+                if (delta < 0) {
+                    for (let i = 1; i < pages.length; i++) {
+                        if (isSel(i) && !isSel(i - 1)) [pages[i - 1], pages[i]] = [pages[i], pages[i - 1]];
+                    }
+                } else {
+                    for (let i = pages.length - 2; i >= 0; i--) {
+                        if (isSel(i) && !isSel(i + 1)) [pages[i + 1], pages[i]] = [pages[i], pages[i + 1]];
+                    }
+                }
+            });
+            const first = pages.findIndex((p) => selected.has(p.key));
+            if (first > -1) nodes.get(pages[first].key)?.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
         }
         function reverse() {
             if (pages.length < 2) return;
@@ -1091,6 +1342,8 @@
         $('pm-btn-rotate-selected').addEventListener('click', rotateSelected);
         $('pm-btn-duplicate').addEventListener('click', duplicateSelected);
         $('pm-btn-reverse').addEventListener('click', reverse);
+        $('pm-btn-move-left').addEventListener('click', () => moveSelected(-1));
+        $('pm-btn-move-right').addEventListener('click', () => moveSelected(1));
         $('pm-btn-restore-all').addEventListener('click', resetEdits);
         $('pm-btn-range-select').addEventListener('click', rangeSelect);
         $('pm-btn-apply-range').addEventListener('click', rangeKeep);
@@ -1112,7 +1365,8 @@
             if (e.target.closest('input, textarea, select')) return;
             const mod = e.ctrlKey || e.metaKey;
             const k = e.key.toLowerCase();
-            if (mod && k === 'a') { e.preventDefault(); toggleSelectAll(); }
+            if (e.altKey && (e.key === 'ArrowLeft' || e.key === 'ArrowRight')) { e.preventDefault(); moveSelected(e.key === 'ArrowLeft' ? -1 : 1); }
+            else if (mod && k === 'a') { e.preventDefault(); toggleSelectAll(); }
             else if (mod && k === 'z' && !e.shiftKey) { e.preventDefault(); undo(); }
             else if (mod && (k === 'y' || (k === 'z' && e.shiftKey))) { e.preventDefault(); redo(); }
             else if (!mod && (e.key === 'Delete' || e.key === 'Backspace')) { e.preventDefault(); removeSelected(); }

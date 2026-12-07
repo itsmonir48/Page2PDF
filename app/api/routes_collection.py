@@ -4,13 +4,14 @@ Handles multi-URL collections, ordering, PDF generation, and merging.
 """
 
 import os
+import time
 import logging
 import asyncio
 from datetime import datetime
 from typing import Dict, List, Optional
 from pathlib import Path
 import fitz
-from fastapi import APIRouter, HTTPException, BackgroundTasks, UploadFile, File, Form
+from fastapi import APIRouter, HTTPException, BackgroundTasks, UploadFile, File, Form, Depends, Request
 from fastapi.responses import FileResponse
 
 from app.models.schemas import (
@@ -18,7 +19,7 @@ from app.models.schemas import (
     CollectionAddUrlRequest, CollectionReorderRequest,
     CollectionGenerateRequest, CollectionMergeRequest,
     CollectionResponse, JobStatus, EditPagesRequest, EditIndexRequest,
-    FinalizeRequest,
+    FinalizeRequest, RenameItemRequest,
 )
 from app.services.security import validate_url_security
 from app.services.fetcher import fetch_webpage
@@ -29,10 +30,47 @@ from app.utils.url_utils import normalize_url, is_valid_url_format, sanitize_fil
 from app.utils.file_utils import get_output_dir, generate_job_id, file_exists
 
 logger = logging.getLogger(__name__)
-router = APIRouter()
 
 # In-memory collection store (for simplicity; use DB for production)
 collections: Dict[str, Collection] = {}
+# Last time each collection was used, for expiring idle sessions.
+_last_seen: Dict[str, float] = {}
+
+
+async def _touch_collection(request: Request) -> None:
+    collection_id = request.path_params.get("collection_id")
+    if collection_id in collections:
+        _last_seen[collection_id] = time.time()
+
+
+router = APIRouter(dependencies=[Depends(_touch_collection)])
+
+
+def collection_files(col: Collection) -> set:
+    """Every file on disk that a collection still refers to."""
+    names = {col.final_pdf_filename, col.edited_pdf_filename, col.export_pdf_filename}
+    names.update(item.filename for item in col.items)
+    return {name for name in names if name}
+
+
+def prune_idle_collections(max_idle_hours: float) -> int:
+    """Forget collections idle for longer than max_idle_hours. Returns how many were removed.
+    Their files are left for cleanup_old_files, which skips files of live collections."""
+    cutoff = time.time() - max_idle_hours * 3600
+    expired = [cid for cid in collections if _last_seen.get(cid, 0) < cutoff]
+    for cid in expired:
+        collections.pop(cid, None)
+        _last_seen.pop(cid, None)
+    if expired:
+        logger.info(f"Expired {len(expired)} idle collection(s)")
+    return len(expired)
+
+
+def live_collection_files() -> set:
+    files = set()
+    for col in collections.values():
+        files |= collection_files(col)
+    return files
 
 MAX_URLS_PER_COLLECTION = int(os.getenv("MAX_URLS_PER_COLLECTION", "20"))
 SUPPORTED_UPLOAD_EXTENSIONS = {".pdf", ".png", ".jpg", ".jpeg", ".webp"}
@@ -82,6 +120,7 @@ async def create_collection(request: CollectionCreateRequest):
         status=JobStatus.QUEUED
     )
     collections[col_id] = col
+    _last_seen[col_id] = time.time()
     return CollectionResponse(success=True, collection=col)
 
 
@@ -109,9 +148,10 @@ async def add_url_to_collection(collection_id: str, request: CollectionAddUrlReq
     if not is_safe:
         return CollectionResponse(success=False, error=security_error)
 
-    # Preliminary extraction for title (best effort; generation retries the fetch)
-    title = None
-    html, _, _ = await fetch_webpage(url)
+    # Preliminary extraction for title (best effort; generation retries the fetch).
+    # Skipped when the caller already knows a title, e.g. links imported from an index page.
+    title = (request.title or "").strip() or None
+    html = None if title else (await fetch_webpage(url))[0]
     if html:
         try:
             content = await extract_content(html, url)
@@ -127,6 +167,23 @@ async def add_url_to_collection(collection_id: str, request: CollectionAddUrlReq
         status=JobStatus.QUEUED
     )
     col.items.append(new_item)
+    return CollectionResponse(success=True, collection=col)
+
+
+@router.patch("/{collection_id}/urls/{url_id}", response_model=CollectionResponse)
+async def rename_collection_item(collection_id: str, url_id: str, request: RenameItemRequest):
+    """Rename a source. The new title is kept when the source is generated."""
+    if collection_id not in collections:
+        raise HTTPException(status_code=404, detail="Collection not found")
+    col = collections[collection_id]
+    item = next((i for i in col.items if i.id == url_id), None)
+    if not item:
+        return CollectionResponse(success=False, error="Source not found.")
+    title = " ".join(request.title.split())
+    if not title:
+        return CollectionResponse(success=False, error="The title can't be empty.")
+    item.title = title
+    item.title_locked = True
     return CollectionResponse(success=True, collection=col)
 
 
@@ -263,7 +320,8 @@ async def _process_collection_item(item: CollectionItem, request: CollectionGene
             item.error = "No meaningful article content was found on this page."
             return
 
-        item.title = content.title or item.title
+        if not item.title_locked:
+            item.title = content.title or item.title
 
         item.status = JobStatus.CLEANING
         item.progress = 50
@@ -289,6 +347,8 @@ async def _process_collection_item(item: CollectionItem, request: CollectionGene
             include_toc=request.include_toc,
             include_code=request.include_code,
             font_family=request.font_family.value,
+            theme=request.theme.value,
+            line_spacing=request.line_spacing.value,
         )
 
         if not filename:

@@ -20,6 +20,9 @@ Built for students, researchers, programmers, and anyone who builds customized s
 8. **Visual Page Editor** — Multi-select (Shift+Click), duplicate, reverse, rotate, undo/redo and keyboard shortcuts.
 9. **Export Options** — Stamp page numbers, add a watermark, set the author and protect the PDF with an AES-256 password.
 10. **Live Preview & Themes** — Preview the final PDF before downloading; light and dark themes; settings are remembered.
+11. **Import Whole Tutorials** — Paste a docs/tutorial contents page and tick the chapters to add them all at once.
+12. **Reading Themes** — Build PDFs in Light, Sepia or Dark with adjustable line spacing.
+13. **Rename & Preview Sources** — Set your own chapter titles and check word count, reading time and extracted text before building.
 
 ---
 

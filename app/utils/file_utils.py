@@ -58,11 +58,13 @@ def delete_file(filename: str) -> bool:
         return False
 
 
-def cleanup_old_files(max_age_hours: float = 1.0) -> int:
+def cleanup_old_files(max_age_hours: float = 1.0, keep: Optional[set] = None) -> int:
     """
-    Delete files older than max_age_hours from the output directory.
+    Delete files older than max_age_hours from the output directory,
+    except the names in `keep` (files still used by a live collection).
     Returns the number of files deleted.
     """
+    keep = keep or set()
     output_dir = get_output_dir()
     max_age_seconds = max_age_hours * 3600
     now = time.time()
@@ -70,7 +72,7 @@ def cleanup_old_files(max_age_hours: float = 1.0) -> int:
 
     try:
         for filepath in output_dir.iterdir():
-            if filepath.is_file():
+            if filepath.is_file() and filepath.name not in keep:
                 file_age = now - filepath.stat().st_mtime
                 if file_age > max_age_seconds:
                     filepath.unlink()

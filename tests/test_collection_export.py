@@ -149,3 +149,22 @@ def test_add_url_rejects_private_host():
     res = client.post(f"/api/collections/{col['id']}/urls", json={"url": "http://127.0.0.1/admin"}).json()
     assert res["success"] is False
     assert not client.get(f"/api/collections/{col['id']}/status").json()["collection"]["items"]
+
+
+def test_edit_pages_keeps_bookmarks():
+    from app.services.pdf_merger import edit_pdf_pages
+    from app.utils.file_utils import get_output_dir
+
+    doc = fitz.open("pdf", _pdf_bytes(4))
+    doc.set_toc([[1, "Intro", 1], [2, "Detail", 2], [1, "Second", 3], [1, "Last", 4]])
+    doc.save(get_output_dir() / "toc_source.pdf")
+
+    # Drop the first page (Intro) and reverse the rest
+    filename, pages, _ = edit_pdf_pages("toc_source.pdf", [3, 2, 1])
+    toc = fitz.open(get_output_dir() / filename).get_toc()
+    titles = {title: page for _, title, page in toc}
+    assert pages == 3
+    assert "Intro" not in titles
+    assert titles == {"Last": 1, "Second": 2, "Detail": 3}
+    # "Detail" lost its parent, so it is lifted to a valid level
+    assert all(level == 1 for level, _, _ in toc)
