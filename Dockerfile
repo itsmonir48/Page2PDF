@@ -14,6 +14,8 @@ RUN apt-get update && apt-get install -y \
     libffi-dev \
     libjpeg-dev \
     libopenjp2-7-dev \
+    # Needed by the Node.js runtime that ships with Playwright
+    libatomic1 \
     # Web fonts for better PDF rendering
     fonts-liberation \
     fonts-dejavu \

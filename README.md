@@ -18,7 +18,7 @@ Built for students, researchers, programmers, and anyone who builds customized s
 6. **Code & Math Support** — Preserves syntax highlighting for code blocks and handles complex HTML structures.
 7. **Bulk Links** — Paste a whole list of URLs at once; drop files or links anywhere on the workspace card.
 8. **Visual Page Editor** — Multi-select (Shift+Click), duplicate, reverse, rotate, undo/redo and keyboard shortcuts.
-9. **Export Options** — Stamp page numbers, add a watermark, set the author and protect the PDF with an AES-256 password.
+9. **Export Options** — Stamp page numbers, add a watermark, set the author, protect the PDF with an AES-256 password and **compress** it for email or uploads.
 10. **Live Preview & Themes** — Preview the final PDF before downloading; light and dark themes; settings are remembered.
 11. **Import Whole Tutorials** — Paste a docs/tutorial contents page and tick the chapters to add them all at once.
 12. **Reading Themes** — Build PDFs in Light, Sepia or Dark with adjustable line spacing.
@@ -33,8 +33,8 @@ Built for students, researchers, programmers, and anyone who builds customized s
 1. **Add sources** — Paste a link and press **Enter** (paste a whole list to add many at once), or click **Upload PDFs or images**. You can also drag files onto the card. Reorder with drag-and-drop or the ↑/↓ buttons.
 2. **Adjust settings (optional)** — Open **PDF settings** for title, author, page size, fonts, contents page, cover page and separators.
 3. **Build** — Click **Build PDF**. Each source shows its progress; failed ones can be retried or skipped.
-4. **Edit pages** — Click pages to select them (Shift+Click for a range), then **Remove**, **Keep only**, **Rotate**, **Duplicate** or **Reverse**. Drag to reorder, use **Insert** to add more files or links, and **Index** for bookmarks. Undo/redo is available.
-5. **Export** — Click **Apply & continue**, preview the PDF, optionally add **page numbers**, a **watermark** or a **password**, choose a file name and click **Download PDF**.
+4. **Edit pages** — Click pages to select them (Shift+Click for a range), then **Remove**, **Keep only**, **Rotate**, **Duplicate** or **Reverse** — or **Download** just those pages as a separate PDF. Drag to reorder, use **Insert** to add more files or links, and **Index** for bookmarks. Undo/redo is available.
+5. **Export** — Click **Apply & continue**, preview the PDF, optionally add **page numbers**, a **watermark**, a **password** or **Compress**, choose a file name and click **Download PDF**.
 
 ---
 

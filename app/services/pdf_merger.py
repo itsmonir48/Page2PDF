@@ -553,6 +553,30 @@ def convert_image_to_pdf(image_path: Path, output_path: Path) -> bool:
 _PAGE_NUMBER_MARGIN = 22.0
 
 
+# Pictures sharper than dpi_threshold are resampled to dpi_target and saved as JPEG at this quality.
+COMPRESS_SETTINGS = {
+    "balanced": {"dpi_threshold": 200, "dpi_target": 150, "quality": 75},
+    "strong": {"dpi_threshold": 120, "dpi_target": 96, "quality": 55},
+}
+
+
+def _compress_images(doc: pymupdf.Document, dpi_threshold: int, dpi_target: int, quality: int) -> None:
+    if not hasattr(doc, "rewrite_images"):  # PyMuPDF < 1.25: only the lossless clean-up on save
+        logger.warning("This PyMuPDF version cannot resample images; upgrade it for stronger compression")
+        return
+    try:
+        doc.rewrite_images(dpi_threshold=dpi_threshold, dpi_target=dpi_target, quality=quality)
+    except Exception as e:
+        logger.warning(f"Image compression skipped: {e}")
+
+
+def extract_pages_pdf(input_filename: str, pages: List[int], rotations: Optional[List[int]] = None) -> Optional[Path]:
+    """Write the given pages (0-indexed, in order, with extra rotations) to a separate PDF
+    and return its path. The working PDF is not changed."""
+    filename, count, _ = edit_pdf_pages(input_filename, pages, rotations_by_position=rotations)
+    return get_output_dir() / filename if filename and count else None
+
+
 def finalize_pdf(
     input_filename: str,
     page_numbers: bool = False,
@@ -563,10 +587,11 @@ def finalize_pdf(
     password: Optional[str] = None,
     title: Optional[str] = None,
     author: Optional[str] = None,
+    compress: str = "off",
 ) -> Tuple[Optional[str], float]:
     """
-    Produce the export copy of a PDF: stamps page numbers and a diagonal
-    watermark, sets metadata, and optionally encrypts with AES-256.
+    Produce the export copy of a PDF: shrinks pictures (compress), stamps page
+    numbers and a diagonal watermark, sets metadata, and optionally encrypts with AES-256.
     Returns (filename, size_mb). The source file is left untouched.
     """
     try:
@@ -579,6 +604,9 @@ def finalize_pdf(
         doc = pymupdf.open(input_path)
         total = len(doc)
         watermark = (watermark or "").strip()
+
+        if compress in COMPRESS_SETTINGS:
+            _compress_images(doc, **COMPRESS_SETTINGS[compress])
 
         for index, page in enumerate(doc):
             # Work in the unrotated coordinate space so stamps land where the
@@ -637,6 +665,8 @@ def finalize_pdf(
         export_filename = generate_unique_filename(prefix="export")
         export_path = output_dir / export_filename
         save_kwargs = {"garbage": 3, "deflate": True}
+        if compress in COMPRESS_SETTINGS:
+            save_kwargs.update(garbage=4, deflate_images=True, deflate_fonts=True, use_objstms=1)
         if password:
             save_kwargs.update(
                 encryption=pymupdf.PDF_ENCRYPT_AES_256,

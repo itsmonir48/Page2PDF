@@ -17,7 +17,7 @@ lxml_html_clean>=0.4.0
 
 # PDF Generation
 weasyprint>=62.0
-PyMuPDF>=1.24.3
+PyMuPDF>=1.24.3,<2  # tested on 1.28; check before moving to 2.x
 
 # Syntax Highlighting
 Pygments>=2.18.0

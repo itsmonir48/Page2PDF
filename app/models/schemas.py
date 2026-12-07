@@ -265,6 +265,12 @@ class PageNumberPosition(str, Enum):
     TOP_RIGHT = "top-right"
 
 
+class CompressLevel(str, Enum):
+    OFF = "off"
+    BALANCED = "balanced"   # pictures resampled to 150 dpi, good for reading on screen and printing
+    STRONG = "strong"       # pictures resampled to 96 dpi, smallest file for email and uploads
+
+
 class FinalizeRequest(BaseModel):
     page_numbers: bool = False
     page_number_position: PageNumberPosition = PageNumberPosition.BOTTOM_CENTER
@@ -273,6 +279,7 @@ class FinalizeRequest(BaseModel):
     watermark_opacity: float = Field(0.12, ge=0.03, le=0.6)
     password: Optional[str] = Field(None, max_length=64)
     author: Optional[str] = Field(None, max_length=200)
+    compress: CompressLevel = CompressLevel.OFF
 
 
 class CollectionResponse(BaseModel):

@@ -1135,7 +1135,7 @@
             dirtyNote.hidden = !isDirty();
             undoBtn.disabled = !undoStack.length;
             redoBtn.disabled = !redoStack.length;
-            ['pm-btn-remove-selected', 'pm-btn-keep-selected', 'pm-btn-rotate-selected', 'pm-btn-duplicate', 'pm-btn-move-left', 'pm-btn-move-right'].forEach((id) => { $(id).disabled = selected.size === 0; });
+            ['pm-btn-remove-selected', 'pm-btn-keep-selected', 'pm-btn-download-selected', 'pm-btn-rotate-selected', 'pm-btn-duplicate', 'pm-btn-move-left', 'pm-btn-move-right'].forEach((id) => { $(id).disabled = selected.size === 0; });
             $('pm-btn-select-all').textContent = selected.size === pages.length && pages.length ? 'Select none' : 'Select all';
             const continueText = $('pm-btn-continue').querySelector('.btn-text');
             continueText.textContent = isDirty() ? 'Apply & continue' : 'Continue to export';
@@ -1158,6 +1158,41 @@
             const restore = targets.every((p) => p.removed);
             mutate(() => { targets.forEach((p) => { p.removed = !restore; }); selected.clear(); });
         }
+        async function downloadSelected() {
+            if (!selected.size) return;
+            const btn = $('pm-btn-download-selected');
+            const picks = pages.filter((p) => selected.has(p.key));
+            const name = ($('custom-filename-input').value || '').trim() || (collection && collection.title) || '';
+            setLoading(btn, true);
+            try {
+                const res = await fetch(`/api/collections/${collectionId}/download-pages?custom_filename=${encodeURIComponent(name)}`, {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ keep_pages: picks.map((p) => p.src), rotations_by_position: picks.map((p) => p.rot % 360) }),
+                });
+                if (!res.ok) {
+                    let detail = null;
+                    try { detail = (await res.json()).detail; } catch (e) { /* non-JSON */ }
+                    throw new Error(typeof detail === 'string' ? detail : 'Could not create the PDF.');
+                }
+                const match = /filename="([^"]+)"/.exec(res.headers.get('Content-Disposition') || '');
+                const url = URL.createObjectURL(await res.blob());
+                const a = document.createElement('a');
+                a.href = url;
+                a.download = match ? match[1] : 'pages.pdf';
+                document.body.appendChild(a);
+                a.click();
+                a.remove();
+                setTimeout(() => URL.revokeObjectURL(url), 10000);
+                toast(`Downloaded ${plural(picks.length, 'page')} as a separate PDF`, 'success');
+            } catch (e) {
+                toast(e.message || 'Download failed', 'error');
+            } finally {
+                setLoading(btn, false);
+                render();
+            }
+        }
+
         function keepSelected() {
             if (!selected.size) return;
             mutate(() => { pages.forEach((p) => { p.removed = !selected.has(p.key); }); selected.clear(); });
@@ -1340,6 +1375,7 @@
         $('pm-btn-select-all').addEventListener('click', toggleSelectAll);
         $('pm-btn-remove-selected').addEventListener('click', removeSelected);
         $('pm-btn-keep-selected').addEventListener('click', keepSelected);
+        $('pm-btn-download-selected').addEventListener('click', downloadSelected);
         $('pm-btn-rotate-selected').addEventListener('click', rotateSelected);
         $('pm-btn-duplicate').addEventListener('click', duplicateSelected);
         $('pm-btn-reverse').addEventListener('click', reverse);
@@ -1622,6 +1658,7 @@
         skipFirst: $('opt-skip-first'),
         watermark: $('opt-watermark'),
         password: $('opt-password'),
+        compress: $('opt-compress'),
     };
     const applyExportBtn = $('apply-export-btn');
     const exportStatus = $('export-status');
@@ -1635,17 +1672,18 @@
         watermark: opt.watermark.value.trim() || null,
         password: opt.password.value || null,
         author: settings.author.value.trim() || null,
+        compress: opt.compress.value,
     });
     const exportKey = () => JSON.stringify(exportOptions());
     const hasExportOptions = () => {
         const o = exportOptions();
-        return Boolean(o.page_numbers || o.watermark || o.password);
+        return Boolean(o.page_numbers || o.watermark || o.password || o.compress !== 'off');
     };
     const exportDirty = () => exportKey() !== appliedExportKey;
 
     function resetExportOptions() {
         // The server drops the export copy whenever the working PDF changes, so mirror that here.
-        appliedExportKey = JSON.stringify({ ...exportOptions(), page_numbers: false, watermark: null, password: null, author: null });
+        appliedExportKey = JSON.stringify({ ...exportOptions(), page_numbers: false, watermark: null, password: null, author: null, compress: 'off' });
         updateExportStatus();
     }
 
@@ -1653,7 +1691,16 @@
         exportBadge.hidden = !hasExportOptions();
         if (!hasExportOptions() && !exportDirty()) exportStatus.textContent = '';
         else if (exportDirty()) exportStatus.textContent = 'Options will be applied when you download.';
-        else exportStatus.textContent = collection && collection.export_protected ? 'Applied · the download is password-protected.' : 'Applied to the download.';
+        else {
+            const parts = ['Applied'];
+            const before = collection && (collection.edited_size_mb || collection.final_pdf_size_mb);
+            const after = collection && collection.export_size_mb;
+            if (opt.compress.value !== 'off' && before && after) {
+                parts.push(after < before * 0.95 ? `${formatMb(before)} → ${formatMb(after)}` : 'already compact, little to shrink');
+            }
+            if (collection && collection.export_protected) parts.push('password-protected');
+            exportStatus.textContent = parts.length > 1 ? `${parts.join(' · ')}.` : 'Applied to the download.';
+        }
     }
 
     Object.values(opt).forEach((el) => el.addEventListener(el.type === 'checkbox' || el.tagName === 'SELECT' ? 'change' : 'input', updateExportStatus));

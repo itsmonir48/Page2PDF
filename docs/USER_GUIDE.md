@@ -1,6 +1,6 @@
 # Page2PDF Studio — User Guide
 
-Page2PDF Studio turns webpages, PDFs and images into one clean, well-formatted PDF. You can merge sources, reorder and edit pages, add page numbers, a watermark or a password, and then download the result.
+Page2PDF Studio turns webpages, PDFs and images into one clean, well-formatted PDF. You can merge sources, reorder and edit pages, add page numbers, a watermark or a password, shrink the file, and then download the result — or download just a few pages.
 
 This guide covers every feature. If you only want the short version, read [Quick start](#quick-start).
 
@@ -48,7 +48,8 @@ This guide covers every feature. If you only want the short version, read [Quick
 | **Page editor** | See every page as a thumbnail. Select, remove, keep only, rotate, duplicate, reverse, move earlier/later and drag to reorder. Undo/redo, select by range, full-size preview and keyboard shortcuts. |
 | **Insert** | Insert another PDF, image or webpage at the start, at the end or after any page. |
 | **Index** | Keep automatic bookmarks, write your own (with a linked contents page), or remove them all. |
-| **Export options** | Page numbers (three positions), a diagonal watermark, author metadata and an AES-256 password. |
+| **Export options** | Page numbers (three positions), a diagonal watermark, author metadata, an AES-256 password and **Compress** to make the file smaller. |
+| **Download selected pages** | Save only the pages you pick as a separate PDF, without changing your document. |
 | **Download** | Live preview, custom file name, **Save as…** (in supported browsers) and download of each source as its own PDF. |
 | **Comfort** | Light and dark themes, settings remembered on your device, and a warning before you leave the page with unsaved work. |
 | **Safety** | Links to private networks and `localhost` are blocked, uploads are size-limited, and invalid or password-protected uploads are rejected. |
@@ -180,6 +181,7 @@ Every page of the merged PDF is shown as a thumbnail.
 |---|---|
 | **Remove** | Mark selected pages as removed. If they are all removed already, it restores them. |
 | **Keep only** | Keep the selected pages and remove all others. |
+| **Download** | Save **only the selected pages** as a separate PDF (in the order shown, with their rotation and bookmarks). Your document is not changed — handy for sending one chapter or splitting a PDF. |
 | **Rotate** | Rotate selected pages 90° clockwise (press again for 180°, 270°). |
 | **Duplicate** | Insert a copy right after each selected page. |
 | **‹ / ›** | Move the selected pages one place earlier / later. |
@@ -278,6 +280,7 @@ Open **Export options** to finish the document. These are applied only to the do
 | **Page numbers** | Printed as `3 / 12`. Choose *Bottom centre*, *Bottom right* or *Top right*. **Skip first page** leaves the cover/contents page unnumbered. |
 | **Watermark** | Light diagonal text on every page, e.g. `DRAFT` or your name (up to 60 characters). |
 | **Password** | Encrypts the PDF with AES-256. Anyone opening the file needs this password. **Don't forget it — it cannot be recovered.** |
+| **Compress** | Makes the file smaller by shrinking pictures. **Balanced** (150 dpi) keeps them sharp for screens and printing; **Strong** (96 dpi, lower JPEG quality) gives the smallest file for email and upload limits. Text stays sharp either way. After applying, the status line shows the size before → after. Savings depend on the pictures: about 35–50% for a typical illustrated webpage, much more for scans and photos, little for text-only PDFs. |
 
 Click **Apply export options** to update the preview. If you forget, the options are applied automatically when you click **Download PDF**.
 
@@ -386,6 +389,7 @@ POST   /api/collections/{id}/merge              merge into one PDF   ("theme" co
 POST   /api/collections/{id}/edit-pages         {"keep_pages": [...], "rotations_by_position": [...]}
 POST   /api/collections/{id}/insert-file        insert a file or link (multipart)
 POST   /api/collections/{id}/edit-index         bookmarks
-POST   /api/collections/{id}/finalize           page numbers / watermark / password
+POST   /api/collections/{id}/download-pages     {"keep_pages": [...], "rotations_by_position": [...]} → a separate PDF of those pages
+POST   /api/collections/{id}/finalize           page numbers / watermark / password / "compress": off|balanced|strong
 GET    /api/collections/{id}/download           ?custom_filename=&inline=1
 ```

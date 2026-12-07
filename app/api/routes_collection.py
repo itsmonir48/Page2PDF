@@ -13,6 +13,7 @@ from pathlib import Path
 import pymupdf
 from fastapi import APIRouter, HTTPException, BackgroundTasks, UploadFile, File, Form, Depends, Request
 from fastapi.responses import FileResponse
+from starlette.background import BackgroundTask
 
 from app.models.schemas import (
     Collection, CollectionItem, CollectionCreateRequest,
@@ -672,6 +673,52 @@ async def download_merged_pdf(
     )
 
 
+@router.post("/{collection_id}/download-pages")
+async def download_selected_pages(collection_id: str, request: EditPagesRequest, custom_filename: Optional[str] = None):
+    """Download only some pages (in the given order and rotation) as a separate PDF.
+    The working PDF stays as it is."""
+    if collection_id not in collections:
+        raise HTTPException(status_code=404, detail="Collection not found")
+    col = collections[collection_id]
+    current_pdf = col.edited_pdf_filename or col.final_pdf_filename
+    if not current_pdf:
+        raise HTTPException(status_code=400, detail="Collection has not been merged yet")
+
+    from app.services.pdf_merger import extract_pages_pdf
+
+    path = await asyncio.to_thread(extract_pages_pdf, current_pdf, request.keep_pages, request.rotations_by_position)
+    if not path:
+        raise HTTPException(status_code=400, detail="None of the selected pages could be found.")
+
+    base = sanitize_filename((custom_filename or "").strip() or col.title)
+    safe_name = f"{base} - {_describe_pages(request.keep_pages)}.pdf"
+    return FileResponse(
+        path=str(path),
+        filename=safe_name,
+        media_type="application/pdf",
+        headers={"Content-Disposition": f'attachment; filename="{safe_name}"', "Cache-Control": "no-store"},
+        background=BackgroundTask(path.unlink, missing_ok=True),
+    )
+
+
+def _describe_pages(pages: List[int]) -> str:
+    """[0,1,2,6] -> 'pages 1-3, 7' (shortened when long)."""
+    parts, start, prev = [], None, None
+    for p in [p + 1 for p in pages]:
+        if start is not None and p == prev + 1:
+            prev = p
+            continue
+        if start is not None:
+            parts.append(f"{start}-{prev}" if prev != start else str(start))
+        start = prev = p
+    if start is not None:
+        parts.append(f"{start}-{prev}" if prev != start else str(start))
+    text = ", ".join(parts)
+    if len(text) > 40:
+        return f"{len(pages)} pages"
+    return ("page " if len(pages) == 1 else "pages ") + text
+
+
 @router.post("/{collection_id}/finalize", response_model=CollectionResponse)
 async def finalize_collection_pdf(collection_id: str, request: FinalizeRequest):
     """Build the export copy with page numbers, watermark, metadata and password."""
@@ -686,7 +733,7 @@ async def finalize_collection_pdf(collection_id: str, request: FinalizeRequest):
     password = (request.password or "").strip() or None
     watermark = (request.watermark or "").strip() or None
     author = (request.author or "").strip() or None
-    if not (request.page_numbers or watermark or password or author):
+    if not (request.page_numbers or watermark or password or author or request.compress.value != "off"):
         _clear_export(col)
         return CollectionResponse(success=True, collection=col)
 
@@ -702,6 +749,7 @@ async def finalize_collection_pdf(collection_id: str, request: FinalizeRequest):
         password=password,
         title=col.title,
         author=author,
+        compress=request.compress.value,
     )
     if not filename:
         return CollectionResponse(success=False, error="Failed to apply export options.")

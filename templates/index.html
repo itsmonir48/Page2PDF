@@ -65,6 +65,7 @@
             <symbol id="i-code" viewBox="0 0 24 24"><polyline points="16 18 22 12 16 6"/><polyline points="8 6 2 12 8 18"/></symbol>
             <symbol id="i-layers" viewBox="0 0 24 24"><polygon points="12 2 2 7 12 12 22 7 12 2"/><polyline points="2 17 12 22 22 17"/><polyline points="2 12 12 17 22 12"/></symbol>
             <symbol id="i-shield" viewBox="0 0 24 24"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/></symbol>
+            <symbol id="i-shrink" viewBox="0 0 24 24"><polyline points="4 14 10 14 10 20"/><polyline points="20 10 14 10 14 4"/><line x1="14" y1="10" x2="21" y2="3"/><line x1="3" y1="21" x2="10" y2="14"/></symbol>
             <symbol id="i-book" viewBox="0 0 24 24"><path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20"/><path d="M6.5 2H20v20H6.5A2.5 2.5 0 0 1 4 19.5v-15A2.5 2.5 0 0 1 6.5 2z"/></symbol>
             <symbol id="i-book-open" viewBox="0 0 24 24"><path d="M2 3h6a4 4 0 0 1 4 4v14a3 3 0 0 0-3-3H2z"/><path d="M22 3h-6a4 4 0 0 0-4 4v14a3 3 0 0 1 3-3h7z"/></symbol>
             <symbol id="i-search" viewBox="0 0 24 24"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></symbol>
@@ -330,6 +331,7 @@
                             <button class="tool-btn" id="pm-btn-select-all" type="button" title="Select all (Ctrl+A)">Select all</button>
                             <button class="tool-btn" id="pm-btn-remove-selected" type="button" title="Remove selected (Delete)"><svg class="i"><use href="#i-trash"/></svg>Remove</button>
                             <button class="tool-btn" id="pm-btn-keep-selected" type="button" title="Keep only the selected pages">Keep only</button>
+                            <button class="tool-btn" id="pm-btn-download-selected" type="button" title="Download only the selected pages as a separate PDF (your document is not changed)"><svg class="i"><use href="#i-download"/></svg><span class="btn-text">Download</span></button>
                             <button class="tool-btn" id="pm-btn-rotate-selected" type="button" title="Rotate selected (R)"><svg class="i"><use href="#i-rotate"/></svg>Rotate</button>
                             <button class="tool-btn" id="pm-btn-duplicate" type="button" title="Duplicate selected (D)"><svg class="i"><use href="#i-copy"/></svg>Duplicate</button>
                         </div>
@@ -423,6 +425,14 @@
                                 <label class="field">
                                     <span class="field-label"><svg class="i i-sm"><use href="#i-lock"/></svg>Password</span>
                                     <input type="password" id="opt-password" class="input input-sm" maxlength="64" placeholder="Leave empty for no password" autocomplete="new-password">
+                                </label>
+                                <label class="field">
+                                    <span class="field-label"><svg class="i i-sm"><use href="#i-shrink"/></svg>Compress</span>
+                                    <select id="opt-compress" class="input input-sm">
+                                        <option value="off">Off · keep full quality</option>
+                                        <option value="balanced">Balanced · smaller, pictures stay sharp</option>
+                                        <option value="strong">Strong · smallest, for email &amp; uploads</option>
+                                    </select>
                                 </label>
                                 <button class="btn btn-soft btn-block" id="apply-export-btn" type="button"><span class="btn-text">Apply export options</span></button>
                                 <p class="hint" id="export-status"></p>
