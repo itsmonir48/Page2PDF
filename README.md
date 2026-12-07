@@ -11,7 +11,7 @@ Built for students, researchers, programmers, and anyone who builds customized s
 ## 🔥 Key Features
 
 1. **Web to PDF Conversion** — Paste multiple URLs to extract their content into clean PDFs (removes ads and clutter).
-2. **Local File Uploads** — Upload your own existing PDFs or Images directly into the workspace.
+2. **Local File Uploads** — Upload your own existing PDFs or Images directly into the workspace. A whole set of photos or scans can be combined into **one source** (one page per image, turned upright automatically).
 3. **Smart Merging** — Automatically generates a Table of Contents and Cover Page for merged documents.
 4. **Drag & Drop Reordering** — Visually drag thumbnail pages to reorder your entire PDF book.
 5. **Page Manipulation** — Rotate individual pages, delete ranges of pages, or insert new files directly in the middle of a document.

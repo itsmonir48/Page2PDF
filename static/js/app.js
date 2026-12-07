@@ -362,6 +362,33 @@
         urlInput.focus();
     }
 
+    const combineImages = $('combine-images');
+    combineImages.checked = storage.get('p2p-combine-images', true);
+    combineImages.addEventListener('change', () => storage.set('p2p-combine-images', combineImages.checked));
+    const byName = new Intl.Collator(undefined, { numeric: true, sensitivity: 'base' });
+
+    async function uploadImagesAsOne(images) {
+        // Natural name order, so IMG_2.jpg comes before IMG_10.jpg (pages can be reordered later).
+        const ordered = [...images].sort((a, b) => byName.compare(a.name, b.name));
+        const temp = { id: 'tmp_' + Math.random().toString(36).slice(2), url: 'local://images', title: `Combining ${plural(ordered.length, 'image')}…`, pending: true, uploading: true };
+        pending.push(temp);
+        renderSources();
+        const form = new FormData();
+        ordered.forEach((file) => form.append('files', file));
+        try {
+            const data = await api(`/api/collections/${collectionId}/upload-images`, { method: 'POST', form });
+            pending = pending.filter((p) => p !== temp);
+            syncFromServer(data.collection);
+            const added = data.collection.items[data.collection.items.length - 1];
+            toast(`${plural(ordered.length, 'image')} combined into one source${added && added.message ? ` · ${added.message}` : ''}`, 'success');
+        } catch (e) {
+            pending = pending.filter((p) => p !== temp);
+            renderSources();
+            if (e instanceof SessionExpiredError) { resetAll(); toast(e.message, 'error'); return; }
+            showError(e.message);
+        }
+    }
+
     async function uploadFiles(files) {
         const valid = files.filter((f) => SUPPORTED_FILE.test(f.name));
         if (valid.length !== files.length) {
@@ -376,7 +403,14 @@
             showError(e.message);
             return;
         }
-        for (const file of valid) {
+        const isImage = (f) => !/\.pdf$/i.test(f.name);
+        const images = valid.filter(isImage);
+        let singles = valid;
+        if (combineImages.checked && images.length > 1) {
+            singles = valid.filter((f) => !isImage(f));
+            await uploadImagesAsOne(images);
+        }
+        for (const file of singles) {
             const temp = { id: 'tmp_' + Math.random().toString(36).slice(2), url: `local://${file.name}`, title: file.name, pending: true, uploading: true };
             pending.push(temp);
             renderSources();

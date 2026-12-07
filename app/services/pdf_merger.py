@@ -3,6 +3,7 @@ Page2PDF — PDF Merger
 Merges multiple PDFs into a single document, adding cover pages, separators, and TOC.
 """
 
+import io
 import os
 import logging
 from datetime import datetime
@@ -505,27 +506,55 @@ def insert_file_into_pdf(base_filename: str, insert_path: Path, position: str, p
         return None, 0, 0.0
 
 
-def _standardize_image_pdf_bytes(image_path: Path) -> Optional[bytes]:
-    """Place an image proportionally on a standard A4 page."""
-    try:
-        pixmap = pymupdf.Pixmap(str(image_path))
-        page_width, page_height = 595.0, 842.0
-        margin = 36.0
-        available_width = page_width - (margin * 2)
-        available_height = page_height - (margin * 2)
-        scale = min(available_width / pixmap.width, available_height / pixmap.height)
-        image_width = pixmap.width * scale
-        image_height = pixmap.height * scale
-        left = (page_width - image_width) / 2
-        top = (page_height - image_height) / 2
+# Photos larger than this (long edge, in pixels) are scaled down: 2400 px still prints an A4 page at ~200 dpi.
+_MAX_IMAGE_EDGE = 2400
 
+
+def _prepare_image(image_path: Path) -> Tuple[bytes, int, int]:
+    """Read an image, turn it upright (phone photos store rotation in EXIF), scale very large
+    photos down and return (encoded bytes, width, height). Photos stay JPEG; screenshots and
+    drawings stay lossless PNG so text in them remains crisp."""
+    from PIL import Image, ImageOps
+
+    with Image.open(image_path) as img:
+        img.load()
+        is_photo = (img.format or "").upper() == "JPEG"
+        # exif_transpose always returns a copy, so check the orientation tag (1 = already upright).
+        changed = img.getexif().get(0x0112, 1) not in (0, 1)
+        upright = ImageOps.exif_transpose(img) if changed else img
+        if max(upright.size) > _MAX_IMAGE_EDGE:
+            upright = upright.copy()
+            upright.thumbnail((_MAX_IMAGE_EDGE, _MAX_IMAGE_EDGE), Image.LANCZOS)
+            changed = True
+        if is_photo and not changed:
+            return image_path.read_bytes(), upright.width, upright.height
+        buf = io.BytesIO()
+        if is_photo:
+            upright.convert("RGB").save(buf, format="JPEG", quality=88, optimize=True)
+        else:
+            if upright.mode not in ("RGB", "RGBA", "L", "LA"):
+                upright = upright.convert("RGBA" if "A" in upright.getbands() else "RGB")
+            upright.save(buf, format="PNG", optimize=True)
+        return buf.getvalue(), upright.width, upright.height
+
+
+def _add_image_page(doc: pymupdf.Document, image_path: Path) -> None:
+    """Place an image, centred and in proportion, on a new A4 page (landscape for wide images)."""
+    data, width, height = _prepare_image(image_path)
+    page_width, page_height = (842.0, 595.0) if width > height * 1.15 else (595.0, 842.0)
+    margin = 36.0
+    scale = min((page_width - 2 * margin) / width, (page_height - 2 * margin) / height)
+    image_width, image_height = width * scale, height * scale
+    left, top = (page_width - image_width) / 2, (page_height - image_height) / 2
+    page = doc.new_page(width=page_width, height=page_height)
+    page.insert_image(pymupdf.Rect(left, top, left + image_width, top + image_height), stream=data)
+
+
+def _standardize_image_pdf_bytes(image_path: Path) -> Optional[bytes]:
+    """A one-page PDF holding the image (used when inserting an image in the editor)."""
+    try:
         pdf_doc = pymupdf.open()
-        page = pdf_doc.new_page(width=page_width, height=page_height)
-        page.insert_image(
-            pymupdf.Rect(left, top, left + image_width, top + image_height),
-            pixmap=pixmap,
-            keep_proportion=True,
-        )
+        _add_image_page(pdf_doc, image_path)
         pdf_bytes = pdf_doc.tobytes(garbage=3, deflate=True)
         pdf_doc.close()
         return pdf_bytes
@@ -535,19 +564,30 @@ def _standardize_image_pdf_bytes(image_path: Path) -> Optional[bytes]:
 
 
 def convert_image_to_pdf(image_path: Path, output_path: Path) -> bool:
-    """Convert an image into a standard A4 PDF page."""
-    try:
-        pdf_bytes = _standardize_image_pdf_bytes(image_path)
-        if not pdf_bytes:
-            return False
-        pdf_doc = pymupdf.open("pdf", pdf_bytes)
-        pdf_doc.save(output_path)
-        pdf_doc.close()
-        return True
-    except Exception as e:
-        logger.error(f"Error converting image to PDF: {e}", exc_info=True)
-        return False
+    """Convert an image into a one-page PDF."""
+    return images_to_pdf([image_path], output_path) == 1
 
+
+def images_to_pdf(image_paths: List[Path], output_path: Path) -> int:
+    """Put several images, one per page and in the given order, into one PDF.
+    Returns the number of pages written (0 on failure). Unreadable images are skipped."""
+    pdf_doc = pymupdf.open()
+    try:
+        for path in image_paths:
+            try:
+                _add_image_page(pdf_doc, path)
+            except Exception as e:
+                logger.warning(f"Skipping unreadable image {path.name}: {e}")
+        if not len(pdf_doc):
+            return 0
+        pdf_doc.save(output_path, garbage=3, deflate=True)
+        return len(pdf_doc)
+    except Exception as e:
+        logger.error(f"Error converting images to PDF: {e}", exc_info=True)
+        output_path.unlink(missing_ok=True)
+        return 0
+    finally:
+        pdf_doc.close()
 
 
 _PAGE_NUMBER_MARGIN = 22.0

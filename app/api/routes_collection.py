@@ -75,7 +75,9 @@ def live_collection_files() -> set:
     return files
 
 MAX_URLS_PER_COLLECTION = int(os.getenv("MAX_URLS_PER_COLLECTION", "20"))
-SUPPORTED_UPLOAD_EXTENSIONS = {".pdf", ".png", ".jpg", ".jpeg", ".webp"}
+IMAGE_EXTENSIONS = {".png", ".jpg", ".jpeg", ".webp"}
+SUPPORTED_UPLOAD_EXTENSIONS = IMAGE_EXTENSIONS | {".pdf"}
+MAX_IMAGES_PER_UPLOAD = int(os.getenv("MAX_IMAGES_PER_UPLOAD", "200"))
 MAX_UPLOAD_SIZE_MB = float(os.getenv("MAX_UPLOAD_SIZE_MB", "50"))
 MAX_CONCURRENT_SOURCES = max(1, int(os.getenv("MAX_CONCURRENT_SOURCES", "3")))
 MIN_THUMBNAIL_ZOOM = 0.1
@@ -261,6 +263,62 @@ async def upload_file_to_collection(
         status=JobStatus.COMPLETED,  # Already complete because it's an uploaded PDF
         progress=100,
         filename=safe_filename
+    )
+    col.items.append(new_item)
+    return CollectionResponse(success=True, collection=col)
+
+
+@router.post("/{collection_id}/upload-images", response_model=CollectionResponse)
+async def upload_images_as_one_source(
+    collection_id: str,
+    files: List[UploadFile] = File(...),
+    title: Optional[str] = Form(None),
+):
+    """Turn several images (one per page, in the order sent) into a single source."""
+    if collection_id not in collections:
+        raise HTTPException(status_code=404, detail="Collection not found")
+    col = collections[collection_id]
+
+    if len(col.items) >= MAX_URLS_PER_COLLECTION:
+        return CollectionResponse(success=False, error=f"Maximum limit of {MAX_URLS_PER_COLLECTION} items reached.")
+    if len(files) > MAX_IMAGES_PER_UPLOAD:
+        return CollectionResponse(success=False, error=f"Up to {MAX_IMAGES_PER_UPLOAD} images can be combined at once.")
+    if any(Path(f.filename or "").suffix.lower() not in IMAGE_EXTENSIONS for f in files):
+        return CollectionResponse(success=False, error="Only PNG, JPG, JPEG and WEBP images can be combined.")
+
+    file_id = generate_job_id()
+    saved: List[Path] = []
+    output_path = get_output_dir() / f"upload_{file_id}_images.pdf"
+    try:
+        for index, upload in enumerate(files):
+            path = get_output_dir() / f"upload_{file_id}_{index:04d}{Path(upload.filename or '').suffix.lower()}"
+            saved.append(path)
+            if not _save_upload(upload, path):
+                return CollectionResponse(success=False, error=f"{upload.filename} is larger than {MAX_UPLOAD_SIZE_MB:g} MB.")
+
+        from app.services.pdf_merger import images_to_pdf
+        pages = await asyncio.to_thread(images_to_pdf, saved, output_path)
+        if not pages:
+            return CollectionResponse(success=False, error="None of the images could be read.")
+    except Exception as e:
+        logger.error(f"Failed to combine images: {e}")
+        output_path.unlink(missing_ok=True)
+        return CollectionResponse(success=False, error="Failed to save the images.")
+    finally:
+        for path in saved:
+            path.unlink(missing_ok=True)
+
+    skipped = len(files) - pages
+    clean_title = " ".join((title or "").split())[:200]
+    new_item = CollectionItem(
+        id=file_id,
+        url=f"local://{output_path.name}",
+        title=clean_title or f"Images ({pages} {'page' if pages == 1 else 'pages'})",
+        title_locked=bool(clean_title),
+        status=JobStatus.COMPLETED,
+        progress=100,
+        filename=output_path.name,
+        message=f"{skipped} unreadable image(s) skipped" if skipped else None,
     )
     col.items.append(new_item)
     return CollectionResponse(success=True, collection=col)

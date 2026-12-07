@@ -250,6 +250,8 @@ textarea.input { resize: vertical; line-height: 1.6; }
 .switch-row > span { display: inline-flex; align-items: center; gap: 8px; flex-wrap: wrap; }
 .switch-row small { display: block; width: 100%; font-size: 11px; color: var(--text-3); font-weight: 500; margin-top: -4px; }
 .switch-row-compact { padding: 8px 12px; font-size: 13px; }
+.combine-images-row { margin-top: 10px; background: transparent; }
+.combine-images-row small { display: block; font-weight: 400; color: var(--text-2); font-size: 12px; }
 
 .form-error { color: var(--danger); font-size: 13px; min-height: 0; text-align: center; }
 .form-error:not(:empty) { margin-top: 10px; }

@@ -39,6 +39,7 @@ This guide covers every feature. If you only want the short version, read [Quick
 | Area | What you can do |
 |---|---|
 | **Sources** | Add webpage links, PDFs and images (PNG, JPG, WEBP). Paste many links at once. Drag and drop files or links onto the card. Reorder or remove sources. |
+| **Images → one source** | Upload a whole set of photos or scans and they become a single chapter, one page per image, counting as just one source. |
 | **Import chapters** | Paste a tutorial's or documentation site's contents page and tick the chapters you want — no copying links one by one. |
 | **Rename & preview** | Give any source your own title (used in the PDF header, contents and bookmarks) and preview the extracted text, word count and reading time before building. |
 | **Clean extraction** | Ads, pop-ups, navigation and sidebars are removed. Images are embedded and code blocks are syntax-highlighted. Pages that need JavaScript are rendered in a real browser as a fallback. |
@@ -90,7 +91,8 @@ Good to know:
 
 - Click **Upload PDFs or images**, or drag files from your computer anywhere onto the card.
 - Supported formats: **PDF, PNG, JPG/JPEG, WEBP**.
-- Images are placed on their own A4 page and scaled to fit.
+- Images are placed on their own A4 page and scaled to fit (a landscape page for wide pictures). Phone photos are turned the right way up automatically, and very large photos are scaled down to 2400 px so the PDF stays a sensible size.
+- **Combine images into one source** (on by default): when you upload several images at once, they become **one source** with one page per image — for example *Images (35 pages)* — instead of 35 separate sources. Pages follow the file names in natural order (`IMG_2` before `IMG_10`); reorder them later in the editor if needed. Rename the source with ✎ to give the chapter a proper title. Turn the switch off to add each image as its own source. Up to 200 images can be combined at once.
 - Password-protected PDFs are rejected. Remove the password first.
 
 ### Manage the list
@@ -364,6 +366,7 @@ Copy `.env.example` to `.env` and adjust these values. See the [README](../READM
 | `MAX_REDIRECTS` | `5` | Redirects followed when fetching |
 | `MAX_IMAGE_SIZE_MB` | `5` | Largest image embedded from a webpage |
 | `MAX_IMAGES_PER_PAGE` | `50` | Images embedded per webpage |
+| `MAX_IMAGES_PER_UPLOAD` | `200` | Images that can be combined into one source in a single upload (each still limited by `MAX_UPLOAD_SIZE_MB`) |
 | `ENABLE_PLAYWRIGHT` | `true` | Use a headless browser for JavaScript-heavy pages (requires `playwright install chromium`) |
 | `OUTPUT_DIR` | `output` | Where generated PDFs are stored |
 | `PDF_RETENTION_HOURS` | `1` | Collections idle longer than this expire; their files and other old files are then deleted |
@@ -383,6 +386,7 @@ POST   /api/discover-links                      list chapter links    {"url": "<
 POST   /api/collections/{id}/urls               add a link            {"url": "...", "title": "optional"}
 PATCH  /api/collections/{id}/urls/{item}        rename a source       {"title": "..."}
 POST   /api/collections/{id}/upload             upload a file         (multipart "file")
+POST   /api/collections/{id}/upload-images      many images → one source (multipart "files" repeated, optional "title")
 POST   /api/collections/{id}/generate           convert all sources   (layout settings, "theme", "line_spacing")
 GET    /api/collections/{id}/status             poll progress
 POST   /api/collections/{id}/merge              merge into one PDF   ("theme" colours the cover, separator and contents pages)
